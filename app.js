@@ -7,7 +7,7 @@ const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const BUTTONS = ["a", "b", "select", "start", "right", "left", "up", "down", "r", "l"];
 const GAMES = "/data/games/", SAVES = "/data/saves/", LINKDIR = "/data/link/";
-const VERSION = "2026.12.11-13";
+const VERSION = "2026.12.11-14";
 const PEER_PREFIX = "pocketlink-";
 // Optional self-hosted PeerJS server: ?peerserver=host:port (used for testing). Default is the free PeerJS cloud.
 const PEER_OPTS = (() => {
@@ -75,6 +75,7 @@ async function boot() {
     try { M.FS.mkdir(LINKDIR.slice(0, -1)); } catch {}
     M.toggleInput(false); // we drive input ourselves (keyboard + touch), so text boxes keep working
     M.addCoreCallbacks({ saveDataUpdatedCallback: () => sync() });
+    installShaders();
     msg.hidden = true;
     // ask the browser not to clear games/saves when space is low (Safari can otherwise evict unused sites)
     navigator.storage?.persist?.().catch(() => {});
@@ -620,6 +621,7 @@ async function quit(silent) {
 // ---------- screen effects (mGBA's built-in shaders) ----------
 const SHADERS = [
   ["", "None (sharp pixels)"],
+  ["hd2d", "HD-2D diorama (smooth, bloom, depth blur)"],
   ["gba-color", "Real GBA colours"],
   ["agb001", "Original GBA screen"],
   ["ags001", "Backlit SP screen"],
@@ -634,6 +636,21 @@ const SHADERS = [
   ["soften", "Soft"],
   ["motion_blur", "Motion blur"],
 ];
+// Our own shaders live in shaders/<name>/ and are copied into the emulator's file system.
+// HD-2D reuses mGBA's OmniScale as its first pass.
+async function installShaders() {
+  try {
+    const dir = "/shaders/hd2d.shader";
+    try { M.FS.mkdir(dir); } catch {}
+    for (const f of ["manifest.ini", "hd2d.fs"]) {
+      const r = await fetch("shaders/hd2d/" + f + "?v=" + VERSION);
+      if (!r.ok) throw new Error(f + " " + r.status);
+      M.FS.writeFile(dir + "/" + f, await r.text());
+    }
+    M.FS.writeFile(dir + "/omniscale.fs", M.FS.readFile("/shaders/omniscale.shader/omniscale.fs"));
+    if (shader === "hd2d") applyShader(); // a game may have started while we were fetching
+  } catch (e) { console.warn("shader install", e); }
+}
 let shader = (() => { try { return localStorage.getItem("pl-shader") || ""; } catch { return ""; } })();
 // Shaders need room to draw (grids, scanlines, smoothing), so with one on the core renders
 // at about 3x GBA resolution in device pixels; with none it stays at native size.
