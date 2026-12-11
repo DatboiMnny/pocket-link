@@ -1,0 +1,204 @@
+// World map data and Gen 3 save reading/editing for fast travel.
+// Offsets, flags and Fly destinations come from the pret decompilation projects
+// (pokeemerald, pokefirered, pokeruby: include/global.h, include/constants/flags.h,
+// include/save_location.h, data/maps/map_groups.json, src/data/heal_locations.json).
+//
+// Fast travel works the way the games' own "continue somewhere else" saves work:
+// SaveBlock1.continueGameWarp is set to the town's Fly spot and the CONTINUE_GAME_WARP
+// bit is set in SaveBlock2.specialSaveWarpFlags. When you press Continue the game warps
+// you there and clears the bit itself.
+
+const SECTOR = 0x1000, DATA = 3968, SLOT = 14 * SECTOR, SIGNATURE = 0x08012025;
+
+// ---------- game families ----------
+// flags: offset of the flags array in SaveBlock1. sb2: checksummed size of SaveBlock2 (section 0).
+export const FAMILY = {
+  FireRed: "frlg", LeafGreen: "frlg", Ruby: "rs", Sapphire: "rs", Emerald: "e",
+};
+const FAM = {
+  frlg: { flags: 0xEE0, sb2: 0xF24 },
+  rs: { flags: 0x1220, sb2: 0x890 },
+  e: { flags: 0x1270, sb2: 0xF2C },
+};
+
+// ---------- towns ----------
+// u, v: position on the island, -1..1 across its width and height.
+// isle: the town sits on its own small island of this radius (map units).
+// flag: the game's "can Fly here" flag. warp: [mapGroup, mapNum, x, y] of the Fly spot.
+// Hoenn towns are the same in Ruby, Sapphire and Emerald, only the flags base differs.
+const HOENN_SYS = { rs: 0x800, e: 0x860 };
+const hoenn = (id, name, u, v, sysOff, warp, isle) => ({ id, name, u, v, sysOff, warp, isle });
+const kanto = (id, name, u, v, flag, warp, isle) => ({ id, name, u, v, flag, warp, isle });
+
+export const REGION_MAP = [
+  {
+    id: "Sinnoh", color: "#4f6fd0", cx: 700, cy: 255, rx: 210, ry: 165, seed: 11, ds: true,
+    towns: [
+      ["twinleaf", "Twinleaf", -0.55, 0.62], ["sandgem", "Sandgem", -0.42, 0.42], ["jubilife", "Jubilife", -0.52, 0.12],
+      ["oreburgh", "Oreburgh", -0.2, 0.1], ["floaroma", "Floaroma", -0.55, -0.22], ["eterna", "Eterna", -0.25, -0.38],
+      ["hearthome", "Hearthome", 0.12, 0.08], ["solaceon", "Solaceon", 0.3, -0.12], ["veilstone", "Veilstone", 0.58, -0.25],
+      ["pastoria", "Pastoria", 0.35, 0.45], ["celestic", "Celestic", 0.08, -0.45], ["canalave", "Canalave", -0.82, 0.05],
+      ["snowpoint", "Snowpoint", -0.05, -0.78], ["sunyshore", "Sunyshore", 0.72, 0.4],
+    ],
+  },
+  {
+    id: "Johto", color: "#c98a12", cx: 255, cy: 610, rx: 195, ry: 150, seed: 7, ds: true,
+    towns: [
+      ["newbark", "New Bark", 0.72, 0.18], ["cherrygrove", "Cherrygrove", 0.42, 0.35], ["violet", "Violet", 0.3, -0.25],
+      ["azalea", "Azalea", 0.05, 0.6], ["goldenrod", "Goldenrod", -0.15, 0.25], ["ecruteak", "Ecruteak", -0.18, -0.35],
+      ["olivine", "Olivine", -0.6, -0.05], ["cianwood", "Cianwood", -0.92, 0.38, 26], ["mahogany", "Mahogany", 0.35, -0.6],
+      ["blackthorn", "Blackthorn", 0.7, -0.5],
+    ],
+  },
+  {
+    id: "Kanto", color: "#e8452c", cx: 640, cy: 650, rx: 175, ry: 165, seed: 3,
+    towns: [
+      kanto("pallet", "Pallet Town", -0.42, 0.62, 0x890, [3, 0, 6, 8]),
+      kanto("viridian", "Viridian City", -0.45, 0.22, 0x891, [3, 1, 26, 27]),
+      kanto("pewter", "Pewter City", -0.48, -0.5, 0x892, [3, 2, 17, 26]),
+      kanto("cerulean", "Cerulean City", 0.32, -0.5, 0x893, [3, 3, 22, 20]),
+      kanto("lavender", "Lavender Town", 0.75, -0.08, 0x894, [3, 4, 6, 6]),
+      kanto("vermilion", "Vermilion City", 0.32, 0.38, 0x895, [3, 5, 15, 7]),
+      kanto("celadon", "Celadon City", -0.15, -0.05, 0x896, [3, 6, 48, 12]),
+      kanto("fuchsia", "Fuchsia City", 0.02, 0.7, 0x897, [3, 7, 25, 32]),
+      kanto("cinnabar", "Cinnabar Island", -0.5, 1.12, 0x898, [3, 8, 14, 12], 22),
+      kanto("indigo", "Indigo Plateau", -0.84, -0.25, 0x899, [3, 9, 11, 7]),
+      kanto("saffron", "Saffron City", 0.32, -0.05, 0x89A, [3, 10, 24, 39]),
+      kanto("route4", "Route 4", -0.08, -0.68, 0x8A2, [3, 22, 12, 6]),
+      kanto("route10", "Route 10", 0.75, -0.52, 0x8A3, [3, 28, 13, 21]),
+      // the Sevii Islands, out to sea to the south-east
+      kanto("one", "One Island", 0.5, 1.12, 0x89B, [3, 12, 14, 6], 20),
+      kanto("two", "Two Island", 0.92, 1.0, 0x89C, [3, 13, 21, 8], 16),
+      kanto("three", "Three Island", 0.98, 1.4, 0x89D, [3, 14, 14, 28], 17),
+      kanto("four", "Four Island", 0.15, 1.42, 0x89E, [3, 15, 18, 21], 18),
+      kanto("five", "Five Island", 0.6, 1.66, 0x89F, [3, 16, 18, 7], 18),
+      kanto("six", "Six Island", 1.3, 1.62, 0x8A1, [3, 18, 11, 12], 18),
+      kanto("seven", "Seven Island", 1.38, 1.2, 0x8A0, [3, 17, 12, 4], 15),
+    ],
+  },
+  {
+    id: "Hoenn", color: "#2f8f86", cx: 250, cy: 1030, rx: 205, ry: 160, seed: 5,
+    towns: [
+      hoenn("littleroot", "Littleroot Town", -0.3, 0.72, 0x0F, null),
+      hoenn("oldale", "Oldale Town", -0.3, 0.38, 0x10, [0, 10, 6, 17]),
+      hoenn("petalburg", "Petalburg City", -0.7, 0.38, 0x16, [0, 0, 20, 17]),
+      hoenn("rustboro", "Rustboro City", -0.75, -0.2, 0x19, [0, 3, 16, 39]),
+      hoenn("dewford", "Dewford Town", -0.72, 1.15, 0x11, [0, 11, 2, 11], 20),
+      hoenn("slateport", "Slateport City", 0.14, 0.68, 0x17, [0, 1, 19, 20]),
+      hoenn("mauville", "Mauville City", 0.12, 0.15, 0x18, [0, 2, 22, 6]),
+      hoenn("verdanturf", "Verdanturf Town", -0.32, 0.02, 0x14, [0, 14, 16, 4]),
+      hoenn("fallarbor", "Fallarbor Town", -0.45, -0.68, 0x13, [0, 13, 14, 8]),
+      hoenn("lavaridge", "Lavaridge Town", -0.08, -0.38, 0x12, [0, 12, 9, 7]),
+      hoenn("fortree", "Fortree City", 0.32, -0.68, 0x1A, [0, 4, 5, 7]),
+      hoenn("lilycove", "Lilycove City", 0.72, -0.45, 0x1B, [0, 5, 24, 15]),
+      hoenn("mossdeep", "Mossdeep City", 1.25, -0.3, 0x1C, [0, 6, 28, 17], 22),
+      hoenn("sootopolis", "Sootopolis City", 1.08, 0.3, 0x1D, [0, 7, 43, 32], 22),
+      hoenn("pacifidlog", "Pacifidlog Town", 0.62, 1.08, 0x15, [0, 15, 8, 16], 15),
+      hoenn("evergrande", "Ever Grande City", 1.33, 0.75, 0x1E, [0, 8, 27, 49], 22),
+    ],
+  },
+  {
+    id: "Unova", color: "#3b3f4a", cx: 770, cy: 1135, rx: 180, ry: 170, seed: 19, ds: true,
+    towns: [
+      ["nuvema", "Nuvema", 0.55, 0.62], ["accumula", "Accumula", 0.55, 0.3], ["striaton", "Striaton", 0.4, 0.05],
+      ["nacrene", "Nacrene", 0.12, 0.1], ["castelia", "Castelia", 0.12, 0.55], ["nimbasa", "Nimbasa", 0.05, -0.18],
+      ["driftveil", "Driftveil", -0.45, -0.1], ["mistralton", "Mistralton", -0.55, -0.45], ["icirrus", "Icirrus", -0.25, -0.72],
+      ["opelucid", "Opelucid", 0.45, -0.58],
+    ],
+  },
+];
+// DS towns are plain [id, name, u, v, isle?] lists; give them the same shape as the others.
+for (const r of REGION_MAP) {
+  r.towns = r.towns.map((t) => (Array.isArray(t) ? { id: t[0], name: t[1], u: t[2], v: t[3], isle: t[4] } : t));
+}
+export const START_TOWN = { Kanto: "pallet", Hoenn: "littleroot", Johto: "newbark", Sinnoh: "twinleaf", Unova: "nuvema" };
+
+// ---------- save parsing ----------
+const u16 = (b, o) => b[o] | (b[o + 1] << 8);
+const u32 = (b, o) => (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0;
+const put16 = (b, o, v) => { b[o] = v & 255; b[o + 1] = (v >> 8) & 255; };
+
+function checksum(b, off, size) {
+  let s = 0;
+  for (let i = 0; i < size; i += 4) s = (s + u32(b, off + i)) >>> 0;
+  return ((s >>> 16) + (s & 0xFFFF)) & 0xFFFF;
+}
+
+// Finds the newest complete save slot. Returns { sec: id -> byte offset of that section } or null.
+export function readSave(bytes) {
+  if (!bytes || bytes.length < 2 * SLOT) return null;
+  let best = null;
+  for (let s = 0; s < 2; s++) {
+    const sec = {}; let idx = -1, ok = true;
+    for (let i = 0; i < 14; i++) {
+      const o = s * SLOT + i * SECTOR;
+      if (u32(bytes, o + 0xFF8) !== SIGNATURE) { ok = false; break; }
+      const id = u16(bytes, o + 0xFF4);
+      if (id > 13 || sec[id] !== undefined) { ok = false; break; }
+      sec[id] = o;
+      idx = u32(bytes, o + 0xFFC);
+    }
+    if (!ok) continue;
+    if (!best || ((idx - best.idx) | 0) > 0) best = { sec, idx };
+  }
+  return best;
+}
+// SaveBlock1 is split over sections 1-4, 3968 bytes each.
+function sb1(save, off) { return save.sec[1 + Math.floor(off / DATA)] + (off % DATA); }
+
+function getFlag(bytes, save, fam, flag) {
+  const o = sb1(save, FAM[fam].flags + (flag >> 3));
+  return (bytes[o] >> (flag & 7)) & 1;
+}
+
+// Which towns this save can Fly to, where the player last was, and their gender.
+export function saveInfo(bytes, gameName) {
+  const fam = FAMILY[gameName], save = readSave(bytes);
+  if (!fam || !save) return null;
+  const region = fam === "frlg" ? "Kanto" : "Hoenn";
+  const towns = REGION_MAP.find((r) => r.id === region).towns;
+  const visited = new Set();
+  for (const t of towns) {
+    const flag = region === "Hoenn" ? HOENN_SYS[fam] + t.sysOff : t.flag;
+    if (getFlag(bytes, save, fam, flag)) visited.add(t.id);
+  }
+  const at = (o) => [bytes[sb1(save, o)], bytes[sb1(save, o + 1)]];
+  const match = ([g, n]) => towns.find((t) => warpOf(t, 0) && warpOf(t, 0)[0] === g && warpOf(t, 0)[1] === n)?.id
+    // Littleroot's Fly spot is outside your house
+    || (region === "Hoenn" && g === 0 && n === 9 ? "littleroot" : null);
+  // where you saved; if that's indoors or on a route, the town you last healed in
+  const here = match(at(0x04)) || match(at(0x1C));
+  return { region, visited, here, gender: bytes[save.sec[0] + 8] };
+}
+
+function warpOf(t, gender) {
+  if (t.id === "littleroot") return [0, 9, gender ? 14 : 5, 9];
+  return t.warp;
+}
+
+// Returns a new copy of the save that continues at town t, or throws.
+export function travel(bytes, gameName, townId) {
+  const fam = FAMILY[gameName], save = readSave(bytes);
+  if (!fam || !save) throw new Error("This save couldn't be read");
+  const region = fam === "frlg" ? "Kanto" : "Hoenn";
+  const t = REGION_MAP.find((r) => r.id === region).towns.find((x) => x.id === townId);
+  if (!t) throw new Error("Unknown town");
+  const out = bytes.slice();
+  const s0 = save.sec[0], s1 = save.sec[1];
+  const w = warpOf(t, out[s0 + 8]);
+  // the checksum size we will use must reproduce the checksums the game wrote
+  const sizes = [[s0, FAM[fam].sb2], [s1, DATA]];
+  for (const [o, n] of sizes) {
+    if (checksum(out, o, n) !== u16(out, o + 0xFF6)) throw new Error("This save's checksums don't match; leaving it alone");
+  }
+  // SaveBlock1.continueGameWarp (0x0C): mapGroup, mapNum, warpId (-1 = use x/y), pad, x, y
+  out[s1 + 0x0C] = w[0]; out[s1 + 0x0D] = w[1]; out[s1 + 0x0E] = 0xFF; out[s1 + 0x0F] = 0;
+  put16(out, s1 + 0x10, w[2]); put16(out, s1 + 0x12, w[3]);
+  // SaveBlock2.specialSaveWarpFlags (0x09): CONTINUE_GAME_WARP. Ruby/Sapphire use a plain 0/1 byte.
+  if (fam === "rs") out[s0 + 9] = 1; else out[s0 + 9] |= 1;
+  for (const [o, n] of sizes) put16(out, o + 0xFF6, checksum(out, o, n));
+  return out;
+}
+
+// Test helper: is this a Gen 3 save at all?
+export const isGen3Save = (bytes) => !!readSave(bytes);

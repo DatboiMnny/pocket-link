@@ -3,12 +3,14 @@
 import mGBA from "./vendor/mgba/mgba.wrapper.js";
 import { applyMix } from "./mix.js";
 import * as DSS from "./ds-store.js";
+import * as WORLD from "./world.js";
+import { createWorldMap } from "./worldmap.js";
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const BUTTONS = ["a", "b", "select", "start", "right", "left", "up", "down", "r", "l"];
 const GAMES = "/data/games/", SAVES = "/data/saves/", LINKDIR = "/data/link/";
-const VERSION = "2026.12.11-16";
+const VERSION = "2026.12.11-17";
 const PEER_PREFIX = "pocketlink-";
 // Optional self-hosted PeerJS server: ?peerserver=host:port (used for testing). Default is the free PeerJS cloud.
 const PEER_OPTS = (() => {
@@ -100,7 +102,7 @@ async function boot() {
   await loadDsIndex();
   refreshLists();
   $("#ver").textContent = "v" + VERSION;
-  window.__pl = { M, get mode() { return mode; }, startLocalLink, startSingle, startDS, quit, DSS }; // handy for debugging
+  window.__pl = { get wm() { return wm; }, M, get mode() { return mode; }, startLocalLink, startSingle, startDS, quit, DSS }; // handy for debugging
 }
 
 // ---------- game recognition ----------
@@ -203,31 +205,38 @@ function regionPick(r, list) {
   if (want && list.includes(want)) return want;
   return list.find(hasSave) || list[0];
 }
-function renderRegions(games) {
-  const box = $("#regionTiles");
-  box.innerHTML = "";
-  let any = false;
-  for (const r of REGIONS) {
-    const list = regionGames(r, games);
-    // DS regions only show once you have one of their games
-    if (!list.length && r.order.some((n) => Object.values(KNOWN_DS).some((k) => k.name === n))) continue;
-    const tile = document.createElement("div");
-    tile.className = "glass region";
-    tile.style.setProperty("--rc", r.color);
-    if (!list.length) {
-      tile.innerHTML = `<div class="rname">${r.id}</div><p class="hint">Add ${r.order.join(", ").replace(/, ([^,]*)$/, " or $1")} under "Games, saves & settings" to unlock.</p>`;
-      tile.classList.add("locked");
-      box.append(tile);
-      continue;
-    }
-    any = true;
-    const g = regionPick(r, list), saved = hasSave(g);
-    tile.innerHTML = `<div class="rname">${r.id}</div><p class="hint">${r.blurb}</p>
-      <button class="btn primary wide big">${saved ? "Continue in " + r.id : "Start in " + r.id}</button>`;
-    tile.querySelector(".btn").onclick = () => startGame(g);
-    box.append(tile);
+// ---------- the world map ----------
+// Every region is an island on one map. Tap an island to zoom in, then a town.
+// Kanto and Hoenn (GBA) light up the towns your save can Fly to, and you can fast travel to them:
+// the save is set to continue at that town (a copy of it is kept first). DS regions open where you saved.
+let wm = null, wmCtx = {}, wmSel = null;
+function regionStatus(r, games) {
+  const list = regionGames(r, games);
+  if (!list.length) return { locked: true, lockText: "Add " + r.order.join(", ").replace(/, ([^,]*)$/, " or $1") };
+  const g = regionPick(r, list), saved = hasSave(g), id = identify(g) || {};
+  let info = null;
+  if (!isDS(g) && saved && WORLD.FAMILY[id.name] && id.code?.[3] !== "J") {
+    try { info = WORLD.saveInfo(M.FS.readFile(SAVES + base(g) + ".sav"), id.name); } catch (e) { console.warn("save read", e); }
   }
-  $("#startSub").textContent = any ? "Pick a region" : "Add your games first";
+  const towns = WORLD.REGION_MAP.find((x) => x.id === r.id).towns.map((t) => t.id);
+  const active = !saved ? new Set([WORLD.START_TOWN[r.id]]) : info ? new Set(info.visited) : new Set(towns);
+  if (info?.here) active.add(info.here);
+  const status = !saved ? "New game" : info ? `${info.visited.size} town${info.visited.size === 1 ? "" : "s"} visited` : "Saved game";
+  return { g, saved, info, game: id.name, active, visited: info ? info.visited : null, here: info?.here || null, status };
+}
+function renderRegions(games) {
+  if (!wm) {
+    wm = createWorldMap($("#worldMap"), {
+      onRegion: (rid) => { wmSel = { rid }; wm.zoomTo(rid); wm.select(); renderCard(); },
+      onTown: (rid, tid) => { wmSel = { rid, tid }; wm.select(rid, tid); renderCard(); },
+      onBackground: () => { if (wmSel?.tid) { wmSel = { rid: wmSel.rid }; wm.select(); renderCard(); } },
+    });
+  }
+  wmCtx = {};
+  for (const r of REGIONS) wmCtx[r.id] = regionStatus(r, games);
+  wm.render(wmCtx);
+  $("#startSub").textContent = Object.values(wmCtx).some((c) => !c.locked) ? "Open the world map" : "Add your games first";
+  renderCard();
   // which copy each region runs on (only matters if you added more than one)
   const rv = $("#regionVersions");
   rv.innerHTML = "";
@@ -244,6 +253,95 @@ function renderRegions(games) {
     rv.append(lab);
   }
 }
+const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+function renderCard() {
+  const card = $("#wmCard"), sel = wmSel;
+  $("#wmTitle").textContent = sel ? sel.rid : "World map";
+  if (!sel) {
+    const open = REGIONS.filter((r) => !wmCtx[r.id]?.locked).map((r) => r.id);
+    card.innerHTML = `<b class="wm-h">Where to?</b><p class="wm-say">${open.length ? "Tap an island to look around. " + open.join(", ") + (open.length > 1 ? " are" : " is") + " ready to play." : "Add your games under “Games, saves & settings” to unlock the islands."}</p>`;
+    return typeIn(card);
+  }
+  const r = REGIONS.find((x) => x.id === sel.rid), c = wmCtx[sel.rid], rm = WORLD.REGION_MAP.find((x) => x.id === sel.rid);
+  const town = sel.tid ? rm.towns.find((t) => t.id === sel.tid) : null;
+  const startTown = rm.towns.find((t) => t.id === WORLD.START_TOWN[r.id]);
+  const btn = (label, fn, cls = "") => { const b = document.createElement("button"); b.className = "wm-opt " + cls; b.textContent = label; b.onclick = fn; return b; };
+  const head = (t, sub) => `<b class="wm-h">${esc(t)}</b><p class="wm-say">${esc(sub)}</p>`;
+  const row = document.createElement("div"); row.className = "wm-btns";
+  if (c.locked) {
+    card.innerHTML = head(town ? town.name : r.id, `${r.blurb}. ${c.lockText} under “Games, saves & settings” to unlock it.`);
+    return typeIn(card);
+  }
+  const ver = c.game ? ` · ${c.game}` : "";
+  if (!town) {
+    const here = c.here ? ` · saved near ${rm.towns.find((t) => t.id === c.here).name}` : "";
+    card.innerHTML = head(r.id + ver, c.saved ? c.status + here + (c.info ? ". Lit towns are places you've been: tap one to fly there." : ".") : r.blurb + ". Your adventure starts in " + startTown.name + ".");
+    row.append(btn(c.saved ? "Continue in " + r.id : "Start in " + startTown.name, () => startGame(c.g), "primary big"));
+  } else if (!c.saved) {
+    if (town.id === startTown.id) {
+      card.innerHTML = head(town.name, `${r.id}${ver} · a new adventure starts here.`);
+      row.append(btn("Start a new game here", () => startGame(c.g), "primary big"));
+    } else {
+      card.innerHTML = head(town.name, `${r.id} · every journey here starts in ${startTown.name}. Once you've been here and saved, you can fly straight back.`);
+      row.append(btn("Start in " + startTown.name, () => startGame(c.g), "primary"));
+    }
+  } else if (!c.info) {
+    card.innerHTML = head(town.name, `${r.id}${ver} · ${isDS(c.g) ? "DS games pick up where you last saved." : "This save can't be read for fast travel, so it continues where you saved."}`);
+    row.append(btn("Continue in " + r.id, () => startGame(c.g), "primary big"));
+  } else if (c.visited.has(town.id)) {
+    const isHere = c.here === town.id;
+    card.innerHTML = head(town.name, `${r.id}${ver} · ${isHere ? "you saved near here." : "you've been here. Fly in and you'll arrive outside the Pokémon Center."}`);
+    if (!isHere) row.append(btn("Fly to " + town.name, () => flyTo(r.id, town), "primary big"));
+    row.append(btn(isHere ? "Continue here" : "Continue where you saved", () => startGame(c.g), isHere ? "primary big" : ""));
+  } else {
+    card.innerHTML = head(town.name, `${r.id}${ver} · you haven't been here yet. Reach it in the game and it lights up for fast travel.`);
+    row.append(btn("Continue where you saved", () => startGame(c.g)));
+  }
+  card.append(row);
+  typeIn(card);
+}
+// Pokémon-style text: the message types itself out, then the choices appear.
+let typeTimer = 0;
+function typeIn(card) {
+  cancelAnimationFrame(typeTimer);
+  card.classList.remove("in"); void card.offsetWidth; card.classList.add("in");
+  const p = card.querySelector(".wm-say");
+  if (!p || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const full = p.textContent; let n = 0;
+  p.textContent = ""; p.dataset.full = full;
+  card.classList.add("typing");
+  const step = () => {
+    n = Math.min(full.length, n + 3);
+    p.textContent = full.slice(0, n);
+    if (n < full.length) typeTimer = requestAnimationFrame(step); else card.classList.remove("typing");
+  };
+  typeTimer = requestAnimationFrame(step);
+  // tapping the box finishes the message at once
+  card.onpointerdown = () => { if (card.classList.contains("typing")) { cancelAnimationFrame(typeTimer); p.textContent = full; card.classList.remove("typing"); } };
+}
+async function flyTo(rid, town) {
+  const c = wmCtx[rid];
+  if (!c?.info) return;
+  try {
+    await quit(true);
+    const path = SAVES + base(c.g) + ".sav";
+    const bytes = M.FS.readFile(path);
+    const out = WORLD.travel(bytes, c.game, town.id);
+    M.FS.writeFile(SAVES + base(c.g) + " (before fast travel).sav", bytes); // a copy, in case you want it back
+    M.FS.writeFile(path, out);
+    await sync(true);
+  } catch (e) {
+    console.error(e);
+    return toast("Couldn't fast travel: " + e.message, 4000);
+  }
+  await startSingle(c.g);
+  toast(`Choose CONTINUE and you'll arrive in ${town.name}`, 6000);
+}
+$("#wmBack").onclick = () => {
+  if (wmSel?.tid) { wmSel = { rid: wmSel.rid }; wm.select(); renderCard(); }
+  else if (wmSel) { wmSel = null; wm.zoomTo(null); renderCard(); }
+  else show("home");
+};
 $("#startBtn").onclick = () => {
   if (!M) return toast("Still starting up. Try again in a moment.");
   if (!allGames().some((g) => identify(g)?.region)) {
@@ -253,6 +351,11 @@ $("#startBtn").onclick = () => {
   }
   renderRegions(allGames());
   show("regions");
+  // open on the region you played last
+  let last = null; try { last = localStorage.getItem("pl-last"); } catch {}
+  const rid = last && allGames().includes(last) ? identify(last)?.region : null;
+  wmSel = rid && !wmCtx[rid]?.locked ? { rid } : null;
+  wm.select(); wm.zoomTo(wmSel?.rid || null, 0); renderCard();
 };
 $$("[data-home]").forEach((b) => (b.onclick = () => show("home")));
 

@@ -390,3 +390,52 @@ html.playing body{background:#bdbab2}
   .view.play.ds .pad .L{left:3%}.view.play.ds .pad .R{right:3%}
   .view.play.ds .pad .SEL{left:4%;bottom:22px}.view.play.ds .pad .STA{left:auto;right:4%;bottom:22px}
 }
+
+/* ===== world map (GBA pixel style) ===== */
+.view.worldview{max-width:820px;height:calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));padding:4px 12px 12px;flex-direction:column}
+.view.worldview.active{display:flex;animation:wmfade .35s ease-out}
+@keyframes wmfade{from{opacity:0;transform:scale(.985)}}
+.worldview .top{padding:6px 2px 10px}
+.worldview .top h1{font-family:var(--crtfont);font-size:30px;font-weight:400;letter-spacing:.04em;text-transform:uppercase}
+.wmframe{position:relative;flex:1;min-height:0;overflow:hidden;border:4px solid #283028;border-radius:6px;background:#4878c8;
+  box-shadow:0 4px 0 var(--ink);touch-action:none;cursor:pointer;user-select:none;-webkit-user-select:none}
+.wmframe::after{content:"";position:absolute;inset:0;z-index:2;pointer-events:none;border-radius:2px;box-shadow:inset 0 0 0 3px #f8f8f8,inset 0 0 0 6px #283028}
+.wmframe.dragging{cursor:grabbing}
+.wm-cam{position:absolute;left:0;top:0;transform-origin:0 0}
+.wm-cam canvas{position:absolute;left:0;top:0;image-rendering:pixelated;image-rendering:crisp-edges}
+.wm-art,.wm-towns,.wm-labels{width:400px;height:520px}
+.wm-labels{opacity:0;transition:opacity .45s ease .2s}
+.wmframe.zoomed .wm-labels{opacity:1}
+.wm-plate{position:absolute;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;pointer-events:none;transition:opacity .35s;white-space:nowrap}
+.wm-plate b{font:400 15px/1 var(--crtfont);letter-spacing:.08em;color:#f8f8f8;background:#283028;padding:2px 6px 1px;border:1px solid #f8f8f8;box-shadow:0 0 0 1px #283028,2px 2px 0 1px rgba(0,0,0,.25)}
+.wm-plate small{font:400 10px/1 var(--crtfont);color:#f8f8f8;text-shadow:1px 0 #283028,-1px 0 #283028,0 1px #283028,0 -1px #283028;margin-top:3px}
+.wm-plate.locked b{background:#686870}
+.wmframe.zoomed .wm-plate{opacity:0}
+.wm-pin{width:7px;height:7px;animation:wmbob 1s steps(2) infinite}
+@keyframes wmbob{50%{transform:translateY(-2px)}}
+.wm-cursor{width:13px;height:13px;animation:wmblink .8s steps(2) infinite,wmpop .25s ease-out}
+@keyframes wmblink{50%{opacity:.35}}
+@keyframes wmpop{from{transform:scale(1.8);opacity:0}}
+@media (prefers-reduced-motion:reduce){.wm-pin,.wm-cursor{animation:none}}
+/* the message box at the bottom, like the games' text boxes */
+.wmcard{position:relative;margin-top:12px;padding:12px 16px 12px;min-height:118px;background:#f8f8f8;color:#383838;border:4px solid #283028;border-radius:8px;
+  box-shadow:inset 0 0 0 3px #f8f8f8,inset 0 0 0 6px #68a0d0,0 4px 0 var(--ink)}
+.wmcard.in{animation:wmcard .28s cubic-bezier(.2,.8,.2,1)}
+@keyframes wmcard{from{transform:translateY(8px);opacity:.4}}
+.wm-h{display:block;font:400 26px/1 var(--crtfont);letter-spacing:.03em;text-transform:uppercase;color:#283028}
+.wm-say{margin:6px 0 0;font:400 21px/1.15 var(--crtfont);color:#484848;min-height:2.3em}
+.wmcard.typing .wm-say::after{content:"";display:inline-block;width:.45em;height:.8em;margin-left:2px;background:#f05030;vertical-align:-1px;animation:wmblink .5s steps(2) infinite}
+.wm-btns{display:flex;flex-direction:column;gap:2px;margin-top:8px;transition:opacity .2s}
+.wmcard.typing .wm-btns{opacity:0;pointer-events:none}
+.wm-opt{appearance:none;border:0;background:none;text-align:left;padding:6px 6px 6px 22px;font:400 23px/1 var(--crtfont);letter-spacing:.04em;text-transform:uppercase;color:#383838;cursor:pointer;position:relative;border-radius:4px}
+.wm-opt::before{content:"";position:absolute;left:6px;top:50%;margin-top:-6px;border:6px solid transparent;border-left:8px solid #383838;opacity:0}
+.wm-opt.primary::before,.wm-opt:hover::before,.wm-opt:focus-visible::before{opacity:1}
+.wm-opt.primary{color:#c83818}
+.wm-opt:active{background:#e8e8f0}
+.wm-opt:focus-visible{outline:2px solid #68a0d0}
+@media (orientation:landscape) and (max-height:600px){
+  .view.worldview{flex-direction:row;flex-wrap:wrap;max-width:none;gap:0 12px}
+  .worldview .top{width:100%;padding:2px 2px 6px}
+  .wmframe{flex:1 1 60%;height:calc(100% - 52px)}
+  .wmcard{flex:0 0 min(330px,38%);margin-top:0;overflow:auto;height:calc(100% - 52px)}
+}

@@ -14,6 +14,14 @@ browser (IndexedDB) and never uploaded.
 - **Link cable on one device**: two linked GBAs, each with its own save. *Take turns* (one screen, swap players) or *Two players* (both screens at once, face to face in portrait, side by side in landscape)
 - **Link cable online**: the host's phone runs both linked GBAs; the friend joins with a 6-character code, sees their screen as a live video stream and sends button presses back (WebRTC via PeerJS). The friend can bring their own save and take it home with "Save to my phone"
 
+## World map and fast travel
+START opens a pixel-art world map with every region as an island: Kanto (with the Sevii Islands) joined to Johto, Hoenn, Sinnoh and Unova. Tap an island to zoom in, drag to look around, tap a town.
+- **Kanto and Hoenn** read your save: towns you can Fly to in the game light up, and a pin marks where you saved. Choose *Fly* and the app sets your save to continue at that town (the same "continue somewhere else" warp the games use after the Hall of Fame or a link-room save), then starts the game: pick CONTINUE and you're there. A copy of the save from before the trip is kept as `<game> (before fast travel).sav` in the save list.
+- **Johto, Sinnoh and Unova** open the DS game where you last saved.
+- A region with no save yet starts a new game from its first town.
+- Save offsets, Fly flags and Fly spots come from the pret decompilations (`world.js`). Checksums are verified before and recomputed after the edit; a save that doesn't check out is left alone. Japanese versions are not edited.
+- The map art is generated (`worldmap.js`): terrain painted pixel by pixel, scaled up with crisp pixels, a built-in 5×7 pixel font for town names, and a CSS-transform camera for smooth zooming.
+
 ## Nintendo DS (Johto, Sinnoh, Unova)
 Add a `.nds` file (or a zip with one) and Pokémon HeartGold/SoulSilver show up as **Johto**, Diamond/Pearl/Platinum as **Sinnoh**, Black/White/Black 2/White 2 as **Unova** (other DS games appear under "Other games").
 - DS games run in `ds.html`, a frame with [EmulatorJS](https://emulatorjs.org) and the DeSmuME 2015 core (`vendor/emulatorjs/`). The frame is only loaded while a DS game runs, so its memory is freed when you quit.
