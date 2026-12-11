@@ -222,3 +222,13 @@ select:focus,input:focus{outline:none;box-shadow:inset 0 0 0 1.5px var(--cyan),0
 .welcome b{color:var(--ink);font-weight:400}
 html.playing::before{background:linear-gradient(180deg,#0a0118 0%,#1a0536 60%,#0a0118 100%)}
 .sheet.center{background:rgba(5,0,15,.88)}
+
+/* switch */
+.switch{display:flex;gap:12px;align-items:flex-start;margin:12px 0 0;padding-top:12px;border-top:1px dashed var(--line);cursor:pointer;text-transform:none;letter-spacing:0;font:inherit}
+.switch input{position:absolute;opacity:0;pointer-events:none}
+.switch .track{flex:none;width:46px;height:26px;margin-top:2px;position:relative;background:rgba(0,0,0,.5);clip-path:var(--chamfer-s);box-shadow:inset 0 0 0 1.5px var(--muted)}
+.switch .track::after{content:"";position:absolute;left:4px;top:4px;width:18px;height:18px;background:var(--muted);transition:transform .15s}
+.switch input:checked+.track{box-shadow:inset 0 0 0 1.5px var(--lime),0 0 10px rgba(125,255,106,.5)}
+.switch input:checked+.track::after{transform:translateX(20px);background:var(--lime)}
+.switch .txt b{display:block;font:700 13px/1.2 var(--display);letter-spacing:.08em;text-transform:uppercase;color:var(--lime)}
+.switch .txt small{display:block;margin-top:3px;font:13px/1.4 var(--mono);color:var(--muted)}

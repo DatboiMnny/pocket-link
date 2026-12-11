@@ -13,6 +13,9 @@ browser (IndexedDB) and never uploaded.
 - **Link cable on one device**: two linked GBAs, each with its own save. *Take turns* (one screen, swap players) or *Two players* (both screens at once, face to face in portrait, side by side in landscape)
 - **Link cable online**: the host's phone runs both linked GBAs; the friend joins with a 6-character code, sees their screen as a live video stream and sends button presses back (WebRTC via PeerJS). The friend can bring their own save and take it home with "Save to my phone"
 
+## Mixed regions
+On by default (switch under Your games). When FireRed, LeafGreen, Ruby, Sapphire or Emerald starts, the app rewrites the wild encounter tables of an in-memory copy so each Kanto game has both Kanto versions' wild Pokémon and each Hoenn game has all three Hoenn versions'. The game file and saves are never changed. Table data comes from the public pret decompilations (`mix/region-mix.json`, generator logic in `mix.js` comments). A few Emerald-only areas (e.g. Artisan Cave, Desert Underpass) have no Ruby/Sapphire equivalent, so Ditto, Smeargle, Wooper, Quagsire, Remoraid and Octillery still need Emerald or a trade.
+
 ## Keyboard
 Arrows = D-pad, X = A, Z = B, A/S = L/R, Enter = Start, Backspace = Select. In two-player mode, player 2 uses IJKL, M = A, N = B, U/O = L/R, P = Start, [ = Select.
 

@@ -49,6 +49,7 @@
       <div class="card-head"><h2>Your games</h2><button class="btn primary" id="addGameBtn">Add game</button></div>
       <p class="hint">Pick a game file (.gba) from this phone. It stays on this device and is never uploaded.</p>
       <ul id="gameList" class="list"></ul>
+      <label class="switch"><input type="checkbox" id="mixToggle"><span class="track"></span><span class="txt"><b>Mixed regions</b><small>One Kanto, one Hoenn. FireRed and LeafGreen each get both versions' wild Pokémon, and Ruby, Sapphire and Emerald each get all three versions'. Your game file and saves aren't changed.</small></span></label>
       <input type="file" id="romInput" accept=".gba,.gb,.gbc,.zip,.7z,application/octet-stream" hidden>
     </div>
 
@@ -206,6 +207,7 @@
         <li><b>Save states:</b> instant snapshots from the Menu, 4 slots.</li>
         <li><b>Fast forward:</b> tap 1× to speed up to 2× or 4×.</li>
         <li><b>Link on one phone:</b> trade or battle between two saves, taking turns or face to face.</li>
+        <li><b>Mixed regions:</b> one Kanto, one Hoenn. Every version's wild Pokémon turn up in whichever game you play (switch under Your games).</li>
         <li><b>Link online:</b> host a room and send your friend the 6-letter code. They join from their phone, trade or battle, then take their save home.</li>
       </ul>
       <button class="btn primary wide" id="welcomeOk">Let's go</button>

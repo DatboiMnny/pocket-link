@@ -1,6 +1,7 @@
 // Pocket Link: a GBA player with link cable support, built on mGBA's WebAssembly core.
 // Game files are chosen by the user and stay in this browser's storage (IndexedDB). Nothing is uploaded.
 import mGBA from "./vendor/mgba/mgba.wrapper.js";
+import { applyMix } from "./mix.js";
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -126,6 +127,30 @@ function renderNeed(games) {
   }
 }
 
+// ---------- Mixed regions ----------
+// FireRed/LeafGreen get both versions' wild Pokémon; Ruby/Sapphire/Emerald get all three versions'. The patched copy lives only in memory (/mixed),
+// the original file and the save are untouched, so switching it off is instant.
+let mixOn = (() => { try { return localStorage.getItem("pl-mix") !== "0"; } catch { return true; } })();
+const mixedReady = new Map();
+let mixData = null;
+async function romPath(g) {
+  const info = identify(g), v = info?.code?.slice(0, 3);
+  if (!mixOn || !["BPR", "BPG", "AXV", "AXP", "BPE"].includes(v)) return GAMES + g;
+  if (mixedReady.has(g)) return mixedReady.get(g);
+  try {
+    mixData ||= await (await fetch("mix/region-mix.json")).json();
+    const r = applyMix(M.FS.readFile(GAMES + g), mixData[v]);
+    if (!r.tables) { toast("Mixed regions doesn't recognise this copy, playing it unchanged", 3500); mixedReady.set(g, GAMES + g); return GAMES + g; }
+    try { M.FS.mkdir("/mixed"); } catch {}
+    M.FS.writeFile("/mixed/" + g, r.rom);
+    mixedReady.set(g, "/mixed/" + g);
+    console.log(`Mixed regions: ${r.tables} encounter tables changed, ${r.missing}/${r.patterns} patterns not found`);
+    return "/mixed/" + g;
+  } catch (e) { console.warn(e); return GAMES + g; }
+}
+$("#mixToggle").checked = mixOn;
+$("#mixToggle").onchange = (e) => { mixOn = e.target.checked; try { localStorage.setItem("pl-mix", mixOn ? "1" : "0"); } catch {} toast(mixOn ? "Mixed regions on" : "Mixed regions off"); };
+
 // ---------- library ----------
 function refreshLists() {
   if (!M) return;
@@ -206,7 +231,7 @@ $("#romInput").onchange = async (e) => {
   const f = e.target.files[0]; e.target.value = "";
   if (!f || !M) return;
   if (!/\.(gba|gbc|gb|zip|7z)$/i.test(f.name)) return toast("That doesn't look like a game file (.gba)");
-  idCache.delete(safeName(f.name));
+  idCache.delete(safeName(f.name)); mixedReady.delete(safeName(f.name));
   M.FS.writeFile(GAMES + safeName(f.name), await readFile(f));
   await sync(true); refreshLists(); toast("Added " + pretty(f.name));
 };
@@ -234,7 +259,7 @@ function gameMenu(g) {
     if (exists(s)) download(M.FS.readFile(s), base(g) + ".sav"); else toast("No save for this game yet");
   } else if (choice === "2") {
     if (!confirm(`Remove ${pretty(g)} from this device? Your save stays.`)) return;
-    M.FS.unlink(GAMES + g); sync(true); refreshLists();
+    M.FS.unlink(GAMES + g); mixedReady.delete(g); try { M.FS.unlink("/mixed/" + g); } catch {} sync(true); refreshLists();
   }
 }
 
@@ -367,7 +392,8 @@ function detachMainScreen() { $("#app").append($("#screen")); }
 async function startSingle(g) {
   await quit(true);
   attachMainScreen();
-  if (!M.loadGame(GAMES + g)) { toast("Couldn't start that game"); detachMainScreen(); return; }
+  const rp = await romPath(g);
+  if (!M.loadGame(rp, SAVES + base(g) + ".sav")) { toast("Couldn't start that game"); detachMainScreen(); return; }
   mode = "single"; session = { title: pretty(g) };
   audioKicked = false; kickAudio();
   M.setVolume(muted ? 0 : 1);
@@ -384,8 +410,8 @@ async function startLocalLink({ p1Game, p1Save, p2Game, p2Save, layout }) {
   await quit(true);
   attachMainScreen();
   const ok = M.linkLocalStartSession({
-    player1: { romPath: GAMES + p1Game, savePath: SAVES + p1Save },
-    player2: { romPath: GAMES + p2Game, savePath: p2Save.startsWith("/") ? p2Save : SAVES + p2Save },
+    player1: { romPath: await romPath(p1Game), savePath: SAVES + p1Save },
+    player2: { romPath: await romPath(p2Game), savePath: p2Save.startsWith("/") ? p2Save : SAVES + p2Save },
   });
   if (!ok) { toast("Couldn't connect the link cable"); detachMainScreen(); return false; }
   activePlayer = 1;
@@ -558,8 +584,8 @@ $("#hostStartBtn").onclick = async () => {
   await quit(true);
   attachMainScreen();
   const ok = M.linkLocalStartSession({
-    player1: { romPath: GAMES + p1Game, savePath: SAVES + p1Save },
-    player2: { romPath: GAMES + p2Game, savePath: gp },
+    player1: { romPath: await romPath(p1Game), savePath: SAVES + p1Save },
+    player2: { romPath: await romPath(p2Game), savePath: gp },
   });
   if (!ok) { detachMainScreen(); return toast("Couldn't start the link"); }
   mode = "host"; activePlayer = 1;
