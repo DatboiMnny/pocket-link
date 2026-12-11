@@ -123,7 +123,7 @@ function renderNeed(games) {
   for (const k of Object.values(KNOWN)) {
     const d = document.createElement("div");
     d.className = "g"; d.style.setProperty("--c", k.color);
-    d.innerHTML = `<span class="dot"></span><span class="mid"><b>Pokémon ${k.name}</b><small>${k.region} · Game Boy Advance · .gba</small></span>` +
+    d.innerHTML = `<span class="dot"></span><span class="mid"><b>Pokémon ${k.name}</b><small>${k.region} · GBA · .gba file</small></span>` +
       (have.has(k.name) ? '<span class="chip ok">Added ✓</span>' : '<span class="chip no">Not added</span>');
     el.append(d);
   }
