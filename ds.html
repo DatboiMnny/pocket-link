@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Pocket Link DS</title>
+<!-- Nintendo DS player: EmulatorJS + DeSmuME (GPL, see vendor/emulatorjs/README.md).
+     Pocket Link loads this page in a frame only while a DS game runs; the main page draws the
+     buttons and talks to it through window.DS. Touches on the screens go straight to the emulator. -->
+<style>
+  html,body{margin:0;height:100%;background:#000;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+  #game{position:absolute;inset:0}
+  /* EmulatorJS's own interface is replaced by Pocket Link's */
+  .ejs_menu_bar,.ejs_virtualGamepad_parent,.ejs_virtualGamepad_open,.ejs_context_menu,.ejs_message,.ejs_start_button,.ejs_popup_container,.ejs_settings_parent{display:none!important}
+  .ejs_parent,.ejs_canvas_parent{background:#000!important}
+  .ejs_canvas{image-rendering:auto}
+  #msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:20px;text-align:center;color:#d8f0a8;font:16px/1.4 ui-monospace,Menlo,monospace;pointer-events:none}
+</style>
+</head>
+<body>
+<div id="game"></div>
+<div id="msg">Starting the DS…</div>
+<script>
+(() => {
+  const P = parent.__plDs; // set by Pocket Link before loading this page
+  const msg = document.getElementById("msg");
+  const say = (t) => { msg.textContent = t; msg.hidden = !t; };
+  if (!P) { say("Open Pocket Link and start a DS game from there."); return; }
+
+  let E = null, lastSave = null, saveTimer = 0, ff = 1;
+  const same = (a, b) => a && b && a.length === b.length && a.every((v, i) => v === b[i]);
+
+  // DeSmuME keeps the in-game save as <game>.dsv under /data/saves/DeSmuME 2015/.
+  const gameBase = P.gameName.replace(/\.[^.]+$/, "");
+  const SAVE_DIR = "/data/saves/DeSmuME 2015";
+  function readSaveFile(FS) {
+    const paths = [E?.started ? E.gameManager.getSaveFilePath() : null, SAVE_DIR + "/" + gameBase + ".dsv", "/data/saves/" + gameBase + ".dsv"];
+    for (const p of paths) { try { if (p && FS.analyzePath(p).exists) return FS.readFile(p); } catch {} }
+    return null;
+  }
+  // Pull the in-game save out of the emulator and hand it to Pocket Link when it changed.
+  function flushSave() {
+    try {
+      if (!E?.started) return null;
+      E.gameManager.saveSaveFiles();
+      const bytes = readSaveFile(E.gameManager.FS);
+      if (bytes && bytes.length && !same(bytes, lastSave)) { lastSave = new Uint8Array(bytes); P.onSave(lastSave); }
+      return lastSave;
+    } catch (e) { console.warn("ds save", e); return null; }
+  }
+  function audioCtx() { return E?.Module?.AL?.currentCtx?.audioCtx || null; }
+
+  window.DS = {
+    // RetroPad index: 0 B, 1 Y, 2 Select, 3 Start, 4 Up, 5 Down, 6 Left, 7 Right, 8 A, 9 X, 10 L, 11 R
+    press(index, down) { if (E?.started) E.gameManager.simulateInput(0, index, down ? 1 : 0); },
+    flushSave,
+    saveState() { return E?.started ? E.gameManager.getState() : null; },
+    loadState(bytes) { if (E?.started) E.gameManager.loadState(bytes); },
+    setFF(x) {
+      ff = x;
+      if (!E?.started) return;
+      if (x > 1) E.gameManager.setFastForwardRatio(x);
+      E.gameManager.toggleFastForward(x > 1 ? 1 : 0);
+      E.isFastForward = x > 1;
+    },
+    setMuted(m) { try { E?.setVolume(m ? 0 : 1); } catch {} },
+    pause(p) { try { if (E?.started) { E.gameManager.toggleMainLoop(p ? 0 : 1); E.paused = !!p; } } catch {} },
+    resumeAudio() { const c = audioCtx(); if (c && c.state !== "running") c.resume().catch(() => {}); },
+    setLayout(layout) { try { E?.started && E.gameManager.setVariable("desmume_screens_layout", layout); } catch {} },
+    get started() { return !!E?.started; },
+  };
+
+  window.EJS_player = "#game";
+  window.EJS_core = "desmume2015";
+  window.EJS_pathtodata = "vendor/emulatorjs/";
+  window.EJS_gameUrl = P.gameUrl;
+  window.EJS_gameName = P.gameName;
+  window.EJS_startOnLoaded = true;
+  window.EJS_disableDatabases = true; // Pocket Link stores the game; don't keep a second copy
+  window.EJS_CacheLimit = 0;
+  window.EJS_disableAutoLang = false;
+  window.EJS_threads = false;
+  window.EJS_volume = P.muted ? 0 : 1;
+  window.EJS_noAutoFocus = true;
+  window.EJS_defaultOptions = {
+    "desmume_screens_layout": P.layout || "top/bottom",
+    "desmume_screens_gap": "0",
+    "desmume_pointer_type": "touch",
+    "desmume_frameskip": "0",
+    "virtual-gamepad": "disabled",
+    "save-state-location": "browser",
+  };
+  window.EJS_Buttons = Object.fromEntries(["playPause", "restart", "mute", "settings", "fullscreen", "saveState", "loadState", "screenRecord", "gamepad", "cheat", "volume", "saveSavFiles", "loadSavFiles", "quickSave", "quickLoad", "screenshot", "cacheManager", "exitEmulation", "netplay", "diskButton", "contextMenu"].map((k) => [k, false]));
+
+  // Pocket Link's copy of the save is the one that counts (it may be imported, or from before this
+  // browser's emulator storage was cleared): put it in place before the game starts and reads it.
+  window.EJS_ready = () => {
+    window.EJS_emulator.on("saveDatabaseLoaded", (FS) => {
+      if (!P.save || !P.save.length) return;
+      try {
+        try { FS.mkdir(SAVE_DIR); } catch {}
+        FS.writeFile(SAVE_DIR + "/" + gameBase + ".dsv", P.save);
+        lastSave = new Uint8Array(P.save);
+      } catch (e) { console.warn("ds save in", e); }
+    });
+  };
+  window.EJS_onGameStart = () => {
+    E = window.EJS_emulator;
+    say("");
+    try {
+      // If this core keeps the save somewhere else, put it there too and reload.
+      const path = E.gameManager.getSaveFilePath(), FS = E.gameManager.FS;
+      if (P.save && P.save.length && path && path !== SAVE_DIR + "/" + gameBase + ".dsv") {
+        const cur = FS.analyzePath(path).exists ? FS.readFile(path) : null;
+        if (!same(cur, P.save)) { FS.writeFile(path, P.save); E.gameManager.loadSaveFiles(); E.gameManager.restart(); }
+      }
+    } catch (e) { console.warn("ds load save", e); }
+    clearInterval(saveTimer);
+    saveTimer = setInterval(flushSave, 5000);
+    if (ff > 1) window.DS.setFF(ff);
+    P.onStarted?.();
+  };
+  // EmulatorJS shows errors inside its own (hidden) interface; surface them here too.
+  const origError = console.error;
+  console.error = (...a) => { origError(...a); if (!E?.started) P.onError?.(String(a[0])); };
+  // Stylus: the core reads both touches and the mouse, but places touches wrongly on high-density
+  // screens (every phone). So touches are stopped here and replayed as mouse events, which it reads
+  // as the stylus (absolute position, held while the button is down).
+  let touchId = null;
+  // The core multiplies the mouse position (from the canvas corner) by the pixel ratio and compares it
+  // with the canvas's own pixel size, so convert the finger position to that.
+  const mouse = (type, t) => {
+    const c = E?.canvas; if (!c) return;
+    const r = c.getBoundingClientRect(), k = (c.width / (r.width || 1)) / (window.devicePixelRatio || 1);
+    const x = r.left + (t.clientX - r.left) * k, y = r.top + (t.clientY - r.top) * k;
+    c.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window, clientX: x, clientY: y, screenX: x, screenY: y, button: 0, buttons: type === "mouseup" ? 0 : 1 }));
+  };
+  const findTouch = (e) => [...e.changedTouches].find((t) => t.identifier === touchId);
+  addEventListener("touchstart", (e) => {
+    e.preventDefault(); e.stopPropagation(); window.DS.resumeAudio();
+    if (touchId !== null) return;
+    const t = e.changedTouches[0]; touchId = t.identifier;
+    mouse("mousemove", t); mouse("mousedown", t);
+  }, { passive: false, capture: true });
+  addEventListener("touchmove", (e) => { e.preventDefault(); e.stopPropagation(); const t = findTouch(e); if (t) mouse("mousemove", t); }, { passive: false, capture: true });
+  const touchEnd = (e) => { e.stopPropagation(); const t = findTouch(e); if (!t) return; mouse("mousemove", t); mouse("mouseup", t); touchId = null; };
+  addEventListener("touchend", touchEnd, true); addEventListener("touchcancel", touchEnd, true);
+
+  // Keyboard: Pocket Link's own key mapping, not EmulatorJS's.
+  for (const type of ["keydown", "keyup"]) addEventListener(type, (e) => { e.stopPropagation(); P.onKey?.(e, type === "keydown"); }, true);
+
+  document.addEventListener("visibilitychange", () => { if (document.hidden) flushSave(); });
+  addEventListener("pointerdown", () => window.DS.resumeAudio(), true);
+
+  const s = document.createElement("script");
+  s.src = "vendor/emulatorjs/loader.js";
+  s.onerror = () => say("Couldn't load the DS emulator.");
+  document.body.append(s);
+})();
+</script>
+</body>
+</html>

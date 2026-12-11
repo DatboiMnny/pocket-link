@@ -361,3 +361,32 @@ html.playing body{background:#bdbab2}
   .pad.compact .SEL{left:calc(50% - 68px)}.pad.compact .STA{left:calc(50% + 4px);right:auto}
   .splitmenu{bottom:auto;top:50%;transform:translate(-50%,-50%)}
 }
+
+/* ===== Nintendo DS play screen ===== */
+.view.play.ds .dswrap{flex:1 1 auto;min-height:0;display:flex;align-items:center;justify-content:center;padding:0 8px}
+.dsscreens{flex:0 0 auto;border-radius:8px;overflow:hidden;background:#000;
+  box-shadow:0 0 0 1px rgba(0,0,0,.55),0 2px 0 1px rgba(255,255,255,.55)}
+.dsscreens iframe{display:block;width:100%;height:100%;border:0;background:#000}
+.view.play.ds .pad{--D:min(13vw,54px);--cy:calc(50% - env(safe-area-inset-bottom)/2 + 4px);flex:0 0 auto;height:calc(clamp(196px,29dvh,250px) + env(safe-area-inset-bottom));min-height:0;max-height:none;margin:0;padding-bottom:env(safe-area-inset-bottom)}
+.view.play.ds .pad .abwell,.view.play.ds .pad .grille{display:none}
+.view.play.ds .pad .L,.view.play.ds .pad .R{top:6px;height:34px;width:min(26vw,110px)}
+.view.play.ds .pad .dpad{left:5%;top:var(--cy);width:min(33vw,136px);transform:translateY(-50%)}
+.view.play.ds .pad .A,.view.play.ds .pad .B,.view.play.ds .pad .X,.view.play.ds .pad .Y{width:var(--D);height:var(--D);font-size:19px}
+.view.play.ds .pad .X{right:calc(5% + var(--D));top:calc(var(--cy) - var(--D)*1.5)}
+.view.play.ds .pad .Y{right:calc(5% + var(--D)*2);top:calc(var(--cy) - var(--D)*.5)}
+.view.play.ds .pad .A{right:5%;top:calc(var(--cy) - var(--D)*.5)}
+.view.play.ds .pad .B{right:calc(5% + var(--D));top:calc(var(--cy) + var(--D)*.5)}
+.view.play.ds .pad .X,.view.play.ds .pad .Y{background:radial-gradient(circle at 38% 30%,#8a8f9c,#5d626e 60%,#454954);color:rgba(255,255,255,.9);border-color:#2e3139;box-shadow:0 4px 0 #2e3139,0 8px 12px rgba(0,0,0,.2)}
+.view.play.ds .pad .X.down,.view.play.ds .pad .Y.down{transform:translateY(3px) scale(.97);filter:brightness(.88);box-shadow:0 1px 0 #2e3139,inset 0 2px 6px rgba(0,0,0,.3)}
+.view.play.ds .pad .SEL,.view.play.ds .pad .STA{top:auto;bottom:calc(env(safe-area-inset-bottom) + 22px);width:50px;height:16px}
+.view.play.ds .pad .SEL{left:calc(50% - 58px)}.view.play.ds .pad .STA{left:calc(50% + 8px)}
+@media (orientation:landscape) and (max-height:600px){
+  .view.play.ds .dswrap{padding:46px 0 6px}
+  .view.play.ds .pad{--D:min(8vw,54px);--cy:58%;position:absolute;inset:0;height:auto;padding:0}
+  .view.play.ds .pad .dpad{left:3%;width:min(20vw,150px)}
+  .view.play.ds .pad .X{right:calc(3% + var(--D))}.view.play.ds .pad .Y{right:calc(3% + var(--D)*2)}
+  .view.play.ds .pad .A{right:3%}.view.play.ds .pad .B{right:calc(3% + var(--D))}
+  .view.play.ds .pad .L,.view.play.ds .pad .R{top:54px;width:min(16vw,110px)}
+  .view.play.ds .pad .L{left:3%}.view.play.ds .pad .R{right:3%}
+  .view.play.ds .pad .SEL{left:4%;bottom:22px}.view.play.ds .pad .STA{left:auto;right:4%;bottom:22px}
+}

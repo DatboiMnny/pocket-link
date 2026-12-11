@@ -1,6 +1,6 @@
 # Pocket Link
 
-A phone-friendly Game Boy Advance player with link cable support, for GitHub Pages. Built on the
+A phone-friendly Game Boy Advance and Nintendo DS player with GBA link cable support, for GitHub Pages. Built on the
 [mGBA](https://mgba.io) WebAssembly core ([thenick775/mgba-wasm](https://www.npmjs.com/package/@thenick775/mgba-wasm), MPL-2.0).
 
 **No games are included.** You add your own game file from your device; it is stored only in your
@@ -13,6 +13,14 @@ browser (IndexedDB) and never uploaded.
 - Screen effects (in the in-game Menu): **HD-2D diorama**, our own shader (`shaders/hd2d/`: OmniScale smoothing, then depth blur toward the top of the screen, bloom, soft haze, local contrast and warm/cool colour grading; text boxes at the bottom stay sharp), plus mGBA's built-in shaders, e.g. real GBA colours, original GBA / SP screen, LCD grid, scanlines, retro TV, xBR and OmniScale smoothing. The choice is remembered. With an effect on, the core renders at about 3× GBA resolution so grids and smoothing have room; in link sessions the core keeps its own render size (the device's pixel density)
 - **Link cable on one device**: two linked GBAs, each with its own save. *Take turns* (one screen, swap players) or *Two players* (both screens at once, face to face in portrait, side by side in landscape)
 - **Link cable online**: the host's phone runs both linked GBAs; the friend joins with a 6-character code, sees their screen as a live video stream and sends button presses back (WebRTC via PeerJS). The friend can bring their own save and take it home with "Save to my phone"
+
+## Nintendo DS (Johto, Sinnoh, Unova)
+Add a `.nds` file (or a zip with one) and Pokémon HeartGold/SoulSilver show up as **Johto**, Diamond/Pearl/Platinum as **Sinnoh**, Black/White/Black 2/White 2 as **Unova** (other DS games appear under "Other games").
+- DS games run in `ds.html`, a frame with [EmulatorJS](https://emulatorjs.org) and the DeSmuME 2015 core (`vendor/emulatorjs/`). The frame is only loaded while a DS game runs, so its memory is freed when you quit.
+- DS games, saves and save states are kept in their own IndexedDB database (`ds-store.js`), as Blobs, because a DS game can be 128–256 MB.
+- The handheld controls add X and Y; you tap the bottom screen directly. Touches are replayed to the core as mouse events, because the core misplaces raw touches on high-density screens.
+- Menu: 4 save-state slots, fast forward, sound, export save. Import a `.sav`/`.dsv` under Save files and pick the DS game.
+- Not on DS: link cable, Mixed regions, screen effects.
 
 ## Mixed regions
 On by default (switch under Your games). When FireRed, LeafGreen, Ruby, Sapphire or Emerald starts, the app rewrites the wild encounter tables of an in-memory copy so each Kanto game has both Kanto versions' wild Pokémon and each Hoenn game has all three Hoenn versions'. The game file and saves are never changed. Table data comes from the public pret decompilations (`mix/region-mix.json`, generator logic in `mix.js` comments). A few Emerald-only areas (e.g. Artisan Cave, Desert Underpass) have no Ruby/Sapphire equivalent, so Ditto, Smeargle, Wooper, Quagsire, Remoraid and Octillery still need Emerald or a trade.
@@ -29,5 +37,6 @@ Play screen: a classic grey handheld (framed screen with power light, recessed D
 
 ## Third-party code (in `vendor/`)
 - mGBA wasm build: MPL-2.0 (`vendor/mgba/LICENSE`)
+- EmulatorJS 4.2.3: GPL-3.0, with the DeSmuME 2015 libretro core: GPL-2.0 (`vendor/emulatorjs/`, see its README for sources)
 - PeerJS 1.5.5: MIT (`vendor/LICENSE-peerjs`)
 - coi-serviceworker 0.1.7: MIT (`vendor/LICENSE-coi-serviceworker`)

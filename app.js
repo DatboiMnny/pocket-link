@@ -2,12 +2,13 @@
 // Game files are chosen by the user and stay in this browser's storage (IndexedDB). Nothing is uploaded.
 import mGBA from "./vendor/mgba/mgba.wrapper.js";
 import { applyMix } from "./mix.js";
+import * as DSS from "./ds-store.js";
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const BUTTONS = ["a", "b", "select", "start", "right", "left", "up", "down", "r", "l"];
 const GAMES = "/data/games/", SAVES = "/data/saves/", LINKDIR = "/data/link/";
-const VERSION = "2026.12.11-15";
+const VERSION = "2026.12.11-16";
 const PEER_PREFIX = "pocketlink-";
 // Optional self-hosted PeerJS server: ?peerserver=host:port (used for testing). Default is the free PeerJS cloud.
 const PEER_OPTS = (() => {
@@ -31,16 +32,24 @@ function toast(msg, ms = 2200) {
 }
 function show(id) {
   $$(".view").forEach((v) => v.classList.toggle("active", v.id === id));
-  document.documentElement.classList.toggle("playing", ["play", "split", "guest"].includes(id));
+  document.documentElement.classList.toggle("playing", ["play", "split", "guest", "dsplay"].includes(id));
   window.scrollTo(0, 0);
 }
 const ls = (dir) => { try { return M.FS.readdir(dir).filter((f) => f !== "." && f !== ".."); } catch { return []; } };
 const exists = (p) => M.FS.analyzePath(p).exists;
 const base = (name) => name.replace(/\.[^.]+$/, "");
 const pretty = (name) => {
-  const i = M && /\.gba$/i.test(name) && exists(GAMES + name) ? identify(name) : null;
+  const i = dsGames.has(name) || (M && /\.gba$/i.test(name) && exists(GAMES + name)) ? identify(name) : null;
   return i?.name ? "Pokémon " + i.name : base(name).replace(/[_]+/g, " ");
 };
+// DS games live in their own storage (ds-store.js); these maps mirror what's there.
+let dsGames = new Map(), dsSaves = new Set();
+async function loadDsIndex() {
+  try { [dsGames, dsSaves] = await Promise.all([DSS.listGames(), DSS.listSaves()]); } catch (e) { console.warn("ds storage", e); }
+}
+const isDS = (g) => dsGames.has(g);
+const hasSave = (g) => (isDS(g) ? dsSaves.has(g) : exists(SAVES + base(g) + ".sav"));
+const allGames = () => [...ls(GAMES), ...dsGames.keys()];
 let syncTimer = null;
 function sync(now) {
   clearTimeout(syncTimer);
@@ -88,9 +97,10 @@ async function boot() {
     msg.onclick = () => location.reload();
     return;
   }
+  await loadDsIndex();
   refreshLists();
   $("#ver").textContent = "v" + VERSION;
-  window.__pl = { M, get mode() { return mode; }, startLocalLink, startSingle, quit }; // handy for debugging
+  window.__pl = { M, get mode() { return mode; }, startLocalLink, startSingle, startDS, quit, DSS }; // handy for debugging
 }
 
 // ---------- game recognition ----------
@@ -102,13 +112,28 @@ const KNOWN = {
   AXP: { name: "Sapphire", region: "Hoenn", color: "#2b8cff" },
   BPE: { name: "Emerald", region: "Hoenn", color: "#1fffb0" },
 };
+// Nintendo DS Pokémon, by the 3-letter game code at 0x0C of the DS header.
+const KNOWN_DS = {
+  IPK: { name: "HeartGold", region: "Johto", color: "#e0a41c" },
+  IPG: { name: "SoulSilver", region: "Johto", color: "#9aa7c4" },
+  ADA: { name: "Diamond", region: "Sinnoh", color: "#5a8cff" },
+  APA: { name: "Pearl", region: "Sinnoh", color: "#ff8fb0" },
+  CPU: { name: "Platinum", region: "Sinnoh", color: "#a9a9b8" },
+  IRB: { name: "Black", region: "Unova", color: "#444" },
+  IRA: { name: "White", region: "Unova", color: "#ddd" },
+  IRE: { name: "Black 2", region: "Unova", color: "#3a4a5a" },
+  IRD: { name: "White 2", region: "Unova", color: "#e8d8d0" },
+};
 const LANG = { E: "English", P: "English (EU)", J: "Japanese", F: "French", D: "German", S: "Spanish", I: "Italian" };
 const idCache = new Map();
 function identify(g) {
   if (idCache.has(g)) return idCache.get(g);
   let info = null;
   try {
-    if (/\.gba$/i.test(g)) {
+    if (dsGames.has(g)) {
+      const code = dsGames.get(g).code || "", k = KNOWN_DS[code.slice(0, 3)];
+      info = k ? { ...k, code, ds: true, lang: LANG[code[3]] || code[3] } : { code, ds: true };
+    } else if (/\.gba$/i.test(g)) {
       const st = M.FS.open(GAMES + g, "r"), buf = new Uint8Array(0xC0);
       M.FS.read(st, buf, 0, 0xC0, 0); M.FS.close(st);
       const code = String.fromCharCode(...buf.slice(0xAC, 0xB0));
@@ -124,10 +149,12 @@ function renderNeed(games) {
   const have = new Set(games.map((g) => identify(g)?.name).filter(Boolean));
   const el = $("#needGames");
   el.innerHTML = "";
-  for (const k of Object.values(KNOWN)) {
+  const rows = [...Object.values(KNOWN).map((k) => ({ ...k, sys: "GBA · .gba file" })),
+    ...Object.values(KNOWN_DS).filter((k) => ["HeartGold", "SoulSilver", "Platinum", "Black", "White"].includes(k.name)).map((k) => ({ ...k, sys: "Nintendo DS · .nds file" }))];
+  for (const k of rows) {
     const d = document.createElement("div");
     d.className = "g"; d.style.setProperty("--c", k.color);
-    d.innerHTML = `<span class="dot"></span><span class="mid"><b>Pokémon ${k.name}</b><small>${k.region} · GBA · .gba file</small></span>` +
+    d.innerHTML = `<span class="dot"></span><span class="mid"><b>Pokémon ${k.name}</b><small>${k.region} · ${k.sys}</small></span>` +
       (have.has(k.name) ? '<span class="chip ok">Added ✓</span>' : '<span class="chip no">Not added</span>');
     el.append(d);
   }
@@ -163,6 +190,9 @@ $("#mixToggle").onchange = (e) => { mixOn = e.target.checked; try { localStorage
 const REGIONS = [
   { id: "Kanto", order: ["FireRed", "LeafGreen"], color: "#e8452c", blurb: "Pallet Town, the Sevii Islands, the original 151" },
   { id: "Hoenn", order: ["Emerald", "Ruby", "Sapphire"], color: "#2f8f86", blurb: "Littleroot Town, Groudon, Kyogre and Rayquaza" },
+  { id: "Johto", order: ["HeartGold", "SoulSilver"], color: "#c98a12", blurb: "New Bark Town, Ho-Oh and Lugia, then Kanto too · DS" },
+  { id: "Sinnoh", order: ["Platinum", "Diamond", "Pearl"], color: "#4f6fd0", blurb: "Twinleaf Town, Dialga, Palkia and Giratina · DS" },
+  { id: "Unova", order: ["Black 2", "White 2", "Black", "White"], color: "#3b3f4a", blurb: "Nuvema Town, Reshiram and Zekrom · DS" },
 ];
 function regionGames(r, games) {
   return games.filter((g) => identify(g)?.region === r.id)
@@ -171,7 +201,7 @@ function regionGames(r, games) {
 function regionPick(r, list) {
   let want = null; try { want = localStorage.getItem("pl-ver-" + r.id); } catch {}
   if (want && list.includes(want)) return want;
-  return list.find((g) => exists(SAVES + base(g) + ".sav")) || list[0];
+  return list.find(hasSave) || list[0];
 }
 function renderRegions(games) {
   const box = $("#regionTiles");
@@ -179,6 +209,8 @@ function renderRegions(games) {
   let any = false;
   for (const r of REGIONS) {
     const list = regionGames(r, games);
+    // DS regions only show once you have one of their games
+    if (!list.length && r.order.some((n) => Object.values(KNOWN_DS).some((k) => k.name === n))) continue;
     const tile = document.createElement("div");
     tile.className = "glass region";
     tile.style.setProperty("--rc", r.color);
@@ -189,10 +221,10 @@ function renderRegions(games) {
       continue;
     }
     any = true;
-    const g = regionPick(r, list), hasSave = exists(SAVES + base(g) + ".sav");
+    const g = regionPick(r, list), saved = hasSave(g);
     tile.innerHTML = `<div class="rname">${r.id}</div><p class="hint">${r.blurb}</p>
-      <button class="btn primary wide big">${hasSave ? "Continue in " + r.id : "Start in " + r.id}</button>`;
-    tile.querySelector(".btn").onclick = () => startSingle(g);
+      <button class="btn primary wide big">${saved ? "Continue in " + r.id : "Start in " + r.id}</button>`;
+    tile.querySelector(".btn").onclick = () => startGame(g);
     box.append(tile);
   }
   $("#startSub").textContent = any ? "Pick a region" : "Add your games first";
@@ -205,21 +237,21 @@ function renderRegions(games) {
     const lab = document.createElement("label");
     lab.textContent = r.id + " runs on";
     const sel = document.createElement("select");
-    for (const x of list) { const o = document.createElement("option"); o.value = x; o.textContent = identify(x).name + (exists(SAVES + base(x) + ".sav") ? " (has save)" : ""); sel.append(o); }
+    for (const x of list) { const o = document.createElement("option"); o.value = x; o.textContent = identify(x).name + (hasSave(x) ? " (has save)" : ""); sel.append(o); }
     sel.value = regionPick(r, list);
-    sel.onchange = () => { try { localStorage.setItem("pl-ver-" + r.id, sel.value); } catch {} renderRegions(ls(GAMES)); };
+    sel.onchange = () => { try { localStorage.setItem("pl-ver-" + r.id, sel.value); } catch {} renderRegions(allGames()); };
     lab.append(sel);
     rv.append(lab);
   }
 }
 $("#startBtn").onclick = () => {
   if (!M) return toast("Still starting up. Try again in a moment.");
-  if (!ls(GAMES).some((g) => identify(g)?.region)) {
+  if (!allGames().some((g) => identify(g)?.region)) {
     $("#manageBox").open = true;
     $("#manageBox").scrollIntoView({ behavior: "smooth" });
     return toast("Add your game files first", 3000);
   }
-  renderRegions(ls(GAMES));
+  renderRegions(allGames());
   show("regions");
 };
 $$("[data-home]").forEach((b) => (b.onclick = () => show("home")));
@@ -227,15 +259,15 @@ $$("[data-home]").forEach((b) => (b.onclick = () => show("home")));
 // ---------- library ----------
 function refreshLists() {
   if (!M) return;
-  const games = ls(GAMES).sort();
+  const gba = ls(GAMES).sort(), games = allGames().sort();
   const gl = $("#gameList");
   gl.innerHTML = "";
   if (!games.length) gl.innerHTML = '<li class="empty">No games yet. Tap “Add game”.</li>';
-  const order = ["FireRed", "LeafGreen", "Ruby", "Sapphire", "Emerald"];
-  const groups = [["Kanto", []], ["Hoenn", []], ["Other games", []]];
+  const order = REGIONS.flatMap((r) => r.order);
+  const groups = [...REGIONS.map((r) => [r.id, []]), ["Other games", []]];
   for (const g of games) {
-    const info = identify(g);
-    groups[info?.region === "Kanto" ? 0 : info?.region === "Hoenn" ? 1 : 2][1].push(g);
+    const i = REGIONS.findIndex((r) => r.id === identify(g)?.region);
+    groups[i < 0 ? groups.length - 1 : i][1].push(g);
   }
   for (const [title, list] of groups) {
     if (!list.length) continue;
@@ -246,8 +278,8 @@ function refreshLists() {
       li.innerHTML = `<span class="name"><b></b><small></small></span><button class="btn small primary">Start</button><button class="btn small" title="More">⋯</button>`;
       const info = identify(g);
       li.querySelector(".name b").textContent = info?.name ? "Pokémon " + info.name : pretty(g);
-      li.querySelector(".name small").textContent = exists(SAVES + base(g) + ".sav") ? "Has a save file on this phone" : "No save yet: starts a new game";
-      li.children[1].onclick = () => startSingle(g);
+      li.querySelector(".name small").textContent = (isDS(g) ? "Nintendo DS · " : "") + (hasSave(g) ? "Has a save file on this phone" : "No save yet: starts a new game");
+      li.children[1].onclick = () => startGame(g);
       li.children[2].onclick = () => gameMenu(g);
       gl.append(li);
     }
@@ -260,6 +292,18 @@ function refreshLists() {
   const sl = $("#saveList");
   sl.innerHTML = "";
   if (!saves.length) sl.innerHTML = '<li class="empty">Saves appear here after you save in a game.</li>';
+  if (dsSaves.size && !saves.length) sl.innerHTML = "";
+  for (const g of [...dsSaves].sort()) {
+    const li = document.createElement("li");
+    li.innerHTML = `<span class="name"></span><button class="btn small">Export</button><button class="btn small danger">Delete</button>`;
+    li.querySelector(".name").textContent = base(g) + ".sav (DS)";
+    li.children[1].onclick = async () => { const b = await DSS.getSave(g); if (b) download(b, base(g) + ".sav"); };
+    li.children[2].onclick = async () => {
+      if (!confirm(`Delete the DS save for “${pretty(g)}”? Export it first if you might want it back.`)) return;
+      await DSS.deleteSave(g); dsSaves.delete(g); refreshLists();
+    };
+    sl.append(li);
+  }
   for (const s of saves) {
     const li = document.createElement("li");
     li.innerHTML = `<span class="name"></span><button class="btn small">Export</button><button class="btn small danger">Delete</button>`;
@@ -271,7 +315,7 @@ function refreshLists() {
     };
     sl.append(li);
   }
-  fillGameSelects(games, saves);
+  fillGameSelects(gba, saves);
   renderNeed(games);
 }
 
@@ -329,7 +373,7 @@ async function unzipGame(bytes) {
     const local = dv.getUint32(p + 42, true);
     const name = new TextDecoder().decode(bytes.subarray(p + 46, p + 46 + nlen));
     p += 46 + nlen + xlen + clen;
-    if (!/\.(gba|gbc|gb)$/i.test(name) || name.startsWith("__MACOSX")) continue;
+    if (!/\.(gba|gbc|gb|nds)$/i.test(name) || name.startsWith("__MACOSX")) continue;
     const start = local + 30 + dv.getUint16(local + 26, true) + dv.getUint16(local + 28, true);
     const data = bytes.subarray(start, start + csize);
     if (method === 0) return { name: name.split("/").pop(), bytes: new Uint8Array(data) };
@@ -344,6 +388,7 @@ $("#addGameBtn").onclick = () => $("#romInput").click();
 // What kind of file is this, judged by its bytes (some phone pickers drop or change the file name).
 function sniff(bytes) {
   if (bytes.length > 4 && bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04) return "zip";
+  if (DSS.looksLikeDS(bytes)) return "nds";
   if (bytes.length > 0xc0 && bytes[0xb2] === 0x96) return "gba"; // fixed value in every GBA cartridge header
   if (bytes.length > 0x150 && bytes[0x104] === 0xce && bytes[0x105] === 0xed) return "gb"; // Game Boy logo start
   return null;
@@ -358,13 +403,22 @@ $("#romInput").onchange = async (e) => {
     let bytes = await readFile(f);
     input.value = "";
     let name = f.name || "game";
-    let kind = sniff(bytes) || (/\.gba$/i.test(name) ? "gba" : /\.gbc?$/i.test(name) ? "gb" : null);
+    let kind = sniff(bytes) || (/\.gba$/i.test(name) ? "gba" : /\.gbc?$/i.test(name) ? "gb" : /\.nds$/i.test(name) ? "nds" : null);
     if (kind === "zip") {
       ({ name, bytes } = await unzipGame(bytes));
       kind = sniff(bytes) || "gba";
     }
-    if (!kind) return toast("That doesn't look like a GBA game file (.gba or a .zip with one inside).", 4000);
+    if (!kind) return toast("That doesn't look like a GBA or DS game file (.gba, .nds, or a .zip with one inside).", 4000);
     name = safeName(name.split("/").pop());
+    if (kind === "nds") {
+      if (!/\.nds$/i.test(name)) name = base(name) + ".nds";
+      toast("Saving the DS game on this phone…", 60000);
+      const meta = await DSS.putGame(name, bytes);
+      bytes = null;
+      dsGames.set(name, meta); idCache.delete(name);
+      refreshLists();
+      return toast("Added " + pretty(name), 3000);
+    }
     if (!/\.(gba|gbc|gb)$/i.test(name)) name = base(name) + (kind === "gb" ? ".gb" : ".gba");
     idCache.delete(name); mixedReady.delete(name);
     M.FS.writeFile(GAMES + name, bytes);
@@ -385,20 +439,30 @@ $("#saveInput").onchange = async (e) => {
   const saveBytes = await readFile(f).catch((err) => { toast("Couldn't read that file: " + err.message, 4000); return null; });
   e.target.value = "";
   if (!saveBytes) return;
-  let name = safeName(f.name).replace(/\.srm$/i, ".sav");
+  let name = safeName(f.name).replace(/\.(srm|dsv)$/i, ".sav");
   if (!/\.sav$/i.test(name)) name += ".sav";
   // offer to attach the save to a game so it loads automatically
-  const games = ls(GAMES);
+  const games = allGames();
   if (games.length) {
-    const pick = prompt(`Use this save for which game? Type the number, or leave blank to keep the name “${name}”.\n` + games.map((g, i) => `${i + 1}. ${pretty(g)}`).join("\n"), "");
+    const pick = prompt(`Use this save for which game? Type the number, or leave blank to keep the name “${name}”.\n` + games.map((g, i) => `${i + 1}. ${pretty(g)}${isDS(g) ? " (DS)" : ""}`).join("\n"), "");
     const n = parseInt(pick, 10);
-    if (n >= 1 && n <= games.length) name = base(games[n - 1]) + ".sav";
+    if (n >= 1 && n <= games.length) {
+      const g = games[n - 1];
+      if (isDS(g)) { await DSS.putSave(g, saveBytes); dsSaves.add(g); refreshLists(); return toast("Imported a save for " + pretty(g)); }
+      name = base(g) + ".sav";
+    }
   }
   if (exists(SAVES + name)) M.FS.writeFile(SAVES + name + ".bak", M.FS.readFile(SAVES + name));
   M.FS.writeFile(SAVES + name, saveBytes);
   await sync(true); refreshLists(); toast("Imported " + name);
 };
-function gameMenu(g) {
+async function gameMenu(g) {
+  if (isDS(g)) {
+    const c = prompt(`${pretty(g)} (DS)\n1. Export save\n2. Delete game from this device\n(type 1 or 2)`, "");
+    if (c === "1") { const b = await DSS.getSave(g); b ? download(b, base(g) + ".sav") : toast("No save for this game yet"); }
+    else if (c === "2" && confirm(`Remove ${pretty(g)} from this device? Your save stays.`)) { await DSS.deleteGame(g); dsGames.delete(g); refreshLists(); }
+    return;
+  }
   const choice = prompt(`${pretty(g)}\n1. Export save\n2. Delete game from this device\n(type 1 or 2)`, "");
   if (choice === "1") {
     const s = SAVES + base(g) + ".sav";
@@ -415,7 +479,10 @@ function gameMenu(g) {
 // one JS task, before the next drawn frame.
 let activePlayer = 1;
 function setActive(p) { activePlayer = p; M.linkLocalSetActivePlayer(p); }
+const DS_INDEX = { b: 0, y: 1, select: 2, start: 3, up: 4, down: 5, left: 6, right: 7, a: 8, x: 9, l: 10, r: 11 };
 function press(btn, down, player) {
+  if (mode === "ds") { try { dsFrame()?.DS?.press(DS_INDEX[btn], down); } catch {} return; }
+  if (!btn || btn === "x" || btn === "y") return;
   if (!M) return;
   if (mode === "guest") return guestSend({ t: "k", b: btn, d: down ? 1 : 0 });
   const linked = mode === "turns" || mode === "split" || mode === "host";
@@ -432,6 +499,7 @@ function releaseAll(player) { BUTTONS.forEach((b) => press(b, false, player)); }
 
 let audioKicked = false;
 function kickAudio() {
+  if (mode === "ds") { try { dsFrame()?.DS?.resumeAudio(); } catch {} return; }
   if (!M || !mode || mode === "guest") return;
   if (!audioKicked) { audioKicked = true; try { M.resumeAudio(); } catch {} }
   resumeCtx();
@@ -441,9 +509,10 @@ function resumeCtx() { const ctx = M?.SDL2?.audioContext; if (ctx && ctx.state !
 for (const ev of ["pointerup", "touchend", "click", "keydown"]) addEventListener(ev, () => { if (mode && mode !== "guest") resumeCtx(); }, true);
 
 // Build an on-screen gamepad. `player` is which linked GBA it drives (or null for the active one).
-function buildPad(el, player) {
+function buildPad(el, player, ds) {
   el.innerHTML = `
     <div class="abwell"></div><div class="grille"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    ${ds ? '<div class="b X" data-b="x">X</div><div class="b Y" data-b="y">Y</div>' : ""}
     <div class="dpad"><i class="h"></i><i class="v"></i><em class="u"></em><em class="d"></em><em class="l"></em><em class="r"></em></div>
     <div class="b L" data-b="l">L</div><div class="b R" data-b="r">R</div>
     <div class="b B" data-b="b">B</div><div class="b A" data-b="a">A</div>
@@ -492,8 +561,9 @@ buildPad($("#mainPad"), null);
 buildPad($("#pad1"), 1);
 buildPad($("#pad2"), 2);
 buildPad($("#guestPad"), null);
+buildPad($("#dsPad"), null, true);
 
-const KEYMAP = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right", KeyX: "a", KeyZ: "b", KeyA: "l", KeyS: "r", Enter: "start", Backspace: "select", ShiftRight: "select" };
+const KEYMAP = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right", KeyX: "a", KeyZ: "b", KeyA: "l", KeyS: "r", Enter: "start", Backspace: "select", ShiftRight: "select", KeyD: "x", KeyC: "y" };
 const KEYMAP_P2 = { KeyI: "up", KeyK: "down", KeyJ: "left", KeyL: "right", KeyM: "a", KeyN: "b", KeyU: "l", KeyO: "r", KeyP: "start", BracketLeft: "select" };
 function onKey(e, down) {
   if (!mode || e.target.matches("input,select,textarea") || !$("#sheet").hidden) return;
@@ -606,9 +676,10 @@ let autosync = 0;
 function startAutosync() { clearInterval(autosync); autosync = setInterval(() => sync(), 15000); }
 
 async function quit(silent) {
+  if (mode === "ds") await dsQuit();
   stopDual();
   clearInterval(autosync);
-  if (M && mode && mode !== "guest") {
+  if (M && mode && mode !== "guest" && mode !== "ds") {
     try { M.linkLocalGetStatus().running ? M.linkLocalStopSession() : M.quitGame(); } catch (e) { console.warn(e); }
     await sync(true);
   }
@@ -617,6 +688,58 @@ async function quit(silent) {
   $("#sheet").hidden = true;
   if (!silent) { show("home"); refreshLists(); }
 }
+
+// ---------- Nintendo DS (EmulatorJS + DeSmuME in ds.html) ----------
+// The DS runs in its own frame so its memory is freed when you quit, and it can't clash with mGBA.
+function startGame(g) { return isDS(g) ? startDS(g) : startSingle(g); }
+const dsFrame = () => $("#dsFrame")?.contentWindow || null;
+let dsUrl = null, dsSaveWrite = Promise.resolve();
+async function startDS(g) {
+  await quit(true);
+  toast("Loading the DS…", 4000);
+  const [blob, save] = await Promise.all([DSS.getGameBlob(g), DSS.getSave(g).catch(() => null)]);
+  if (!blob) return toast("Couldn't find that game on this phone");
+  dsUrl = URL.createObjectURL(blob);
+  window.__plDs = {
+    gameUrl: dsUrl, gameName: g, save, muted,
+    onSave: (bytes) => {
+      dsSaves.add(g);
+      dsSaveWrite = dsSaveWrite.then(() => DSS.putSave(g, bytes)).catch((e) => { console.warn(e); toast("Couldn't store the save: " + (e?.message || e), 4000); });
+    },
+    onStarted: () => { $("#toast").hidden = true; if (ff > 1) setFF(ff); },
+    onError: (m) => console.warn("DS:", m),
+    onKey: (e, down) => onKey(e, down),
+  };
+  const f = document.createElement("iframe");
+  f.id = "dsFrame"; f.title = "Nintendo DS screens"; f.src = "ds.html?v=" + VERSION;
+  f.setAttribute("allow", "autoplay; fullscreen; gamepad");
+  $("#dsScreens").replaceChildren(f);
+  mode = "ds"; session = { title: identify(g)?.region || pretty(g), game: g };
+  try { localStorage.setItem("pl-last", g); } catch {}
+  ff = 1; setFF(1);
+  $("#dsTitle").textContent = session.title;
+  show("dsplay");
+  fitDS();
+}
+async function dsQuit() {
+  try { dsFrame()?.DS?.flushSave(); } catch {}
+  await dsSaveWrite;
+  $("#dsScreens").replaceChildren(); // unloading the frame frees the emulator's memory
+  if (dsUrl) { URL.revokeObjectURL(dsUrl); dsUrl = null; }
+  delete window.__plDs;
+}
+// The two screens stacked are 256x384 (2:3); size the frame to the largest 2:3 box that fits.
+function fitDS() {
+  const box = $("#dsScreens"), wrap = box?.parentElement;
+  if (!wrap || mode !== "ds") return;
+  const cs = getComputedStyle(wrap);
+  const w = wrap.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+  const h = wrap.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+  const bw = Math.max(80, Math.floor(Math.min(w, h * 2 / 3))), bh = Math.floor(bw * 3 / 2);
+  box.style.width = bw + "px"; box.style.height = bh + "px";
+}
+addEventListener("resize", () => requestAnimationFrame(fitDS));
+addEventListener("orientationchange", () => setTimeout(fitDS, 200));
 
 // ---------- screen effects (mGBA's built-in shaders) ----------
 const SHADERS = [
@@ -669,13 +792,19 @@ function applyShader() {
   sel.onchange = () => { shader = sel.value; try { localStorage.setItem("pl-shader", shader); } catch {} applyShader(); };
 }
 
-function setFF(x) { ff = x; if (M && mode && mode !== "guest") M.setFastForwardMultiplier(x); $("#ffBtn").textContent = x + "×"; }
-$("#ffBtn").onclick = () => setFF(ff === 1 ? 2 : ff === 2 ? 4 : 1);
+function setFF(x) {
+  ff = x;
+  if (mode === "ds") { try { dsFrame()?.DS?.setFF(x); } catch {} }
+  else if (M && mode && mode !== "guest") M.setFastForwardMultiplier(x);
+  $("#ffBtn").textContent = $("#dsFfBtn").textContent = x + "×";
+}
+$("#ffBtn").onclick = $("#dsFfBtn").onclick = () => setFF(ff === 1 ? 2 : ff === 2 ? 4 : 1);
 
 // ---------- menu sheet ----------
 function openSheet() {
-  const linked = mode !== "single";
+  const linked = mode !== "single" && mode !== "ds";
   $("#stateBlock").hidden = linked;
+  $("#shaderRow").hidden = mode === "ds";
   $("#sheetTitle").textContent = session?.title || "Menu";
   $("#muteBtn").textContent = muted ? "Sound off" : "Sound on";
   $("#sheetHint").textContent = linked
@@ -685,18 +814,35 @@ function openSheet() {
   for (let s = 1; s <= 4; s++) {
     const d = document.createElement("div"); d.className = "slot";
     d.innerHTML = `Slot ${s}<button class="btn">Save</button><button class="btn">Load</button>`;
+    if (mode === "ds") {
+      d.children[0].onclick = async () => {
+        try { const b = dsFrame()?.DS?.saveState(); if (!b) throw 0; await DSS.putState(session.game, s, b); toast(`Saved to slot ${s}`); } catch { toast("Couldn't save state"); }
+      };
+      d.children[1].onclick = async () => {
+        const b = await DSS.getState(session.game, s).catch(() => null);
+        if (!b) return toast(`Slot ${s} is empty`);
+        dsFrame()?.DS?.loadState(b); $("#sheet").hidden = true; toast(`Loaded slot ${s}`);
+      };
+    } else {
     d.children[0].onclick = () => { if (M.saveState(s)) { sync(true); toast(`Saved to slot ${s}`); } else toast("Couldn't save state"); };
     d.children[1].onclick = () => { if (M.loadState(s)) { $("#sheet").hidden = true; toast(`Loaded slot ${s}`); } else toast(`Slot ${s} is empty`); };
+    }
     slots.append(d);
   }
   $("#sheet").hidden = false;
 }
-$("#menuBtn").onclick = openSheet;
+$("#menuBtn").onclick = $("#dsMenuBtn").onclick = openSheet;
 $("#splitMenuBtn").onclick = openSheet;
 $("#sheetClose").onclick = () => ($("#sheet").hidden = true);
 $("#sheet").addEventListener("click", (e) => { if (e.target.id === "sheet") $("#sheet").hidden = true; });
-$("#muteBtn").onclick = () => { muted = !muted; M.setVolume(muted ? 0 : 1); $("#muteBtn").textContent = muted ? "Sound off" : "Sound on"; };
+$("#muteBtn").onclick = () => { muted = !muted; if (mode === "ds") { try { dsFrame()?.DS?.setMuted(muted); } catch {} } else M.setVolume(muted ? 0 : 1); $("#muteBtn").textContent = muted ? "Sound off" : "Sound on"; };
 $("#exportSaveBtn").onclick = async () => {
+  if (mode === "ds") {
+    try { dsFrame()?.DS?.flushSave(); } catch {}
+    await dsSaveWrite;
+    const b = await DSS.getSave(session.game);
+    return b ? download(b, base(session.game) + ".sav") : toast("No in-game save yet");
+  }
   await sync(true);
   const name = M.saveName;
   if (name && exists(name)) download(M.FS.readFile(name), name.split("/").pop());
@@ -886,7 +1032,10 @@ $("#helpBtn").onclick = showWelcome;
 try { if (!localStorage.getItem("pl-welcome-seen")) showWelcome(); } catch { showWelcome(); }
 
 // ---------- lifecycle ----------
-document.addEventListener("visibilitychange", () => { if (document.hidden && M && mode && mode !== "guest") sync(true); });
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden && mode === "ds") { try { dsFrame()?.DS?.flushSave(); } catch {} }
+  else if (document.hidden && M && mode && mode !== "guest") sync(true);
+});
 addEventListener("pagehide", () => { if (M && mode && mode !== "guest") sync(true); });
 
 boot();
