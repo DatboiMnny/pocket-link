@@ -11,7 +11,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="style.css?v=2026.12.11-5">
+<link rel="stylesheet" href="style.css?v=2026.12.11-6">
 <!-- GitHub Pages can't send the headers the emulator's threads need; this service worker adds them. -->
 <script src="coi-serviceworker.js"></script>
 </head>
@@ -27,8 +27,15 @@
 
     <div id="bootMsg" class="glass notice">Starting the emulator…</div>
 
+    <div class="glass card hero" id="continueCard" hidden>
+      <h2>Continue</h2>
+      <p class="hint" id="continueHint"></p>
+      <button class="btn primary wide big" id="continueBtn">Continue</button>
+    </div>
+
     <div class="glass card need" id="needCard">
-      <h2>What you need</h2>
+      <details id="needBox" open>
+      <summary class="h2sum"><h2>What you need</h2></summary>
       <p class="hint">One of these Game Boy Advance games, as a <b>.gba</b> file, from a copy you own (for example backed up from your own cartridge). Pocket Link doesn't include or download games.</p>
       <div class="games" id="needGames"></div>
       <ol>
@@ -47,7 +54,7 @@
 
     <div class="glass card">
       <div class="card-head"><h2>Your games</h2><button class="btn primary" id="addGameBtn">Add game</button></div>
-      <p class="hint">Pick a game file (.gba or a .zip with one inside) from this phone. It stays on this device and is never uploaded.</p>
+      <p class="hint">Tap <b>Start</b> on a game to play it. Each game keeps its own save. Add more with <b>Add game</b> (.gba or .zip); files stay on this phone.</p>
       <ul id="gameList" class="list"></ul>
       <label class="switch"><input type="checkbox" id="mixToggle"><span class="track"></span><span class="txt"><b>Mixed regions</b><small>One Kanto, one Hoenn. FireRed and LeafGreen each get both versions' wild Pokémon, and Ruby, Sapphire and Emerald each get all three versions'. Your game file and saves aren't changed.</small></span></label>
       <input type="file" id="romInput" hidden><!-- no accept filter: iOS greys out .gba files when one is set -->
@@ -216,6 +223,6 @@
 
   <div id="toast" class="toast" hidden></div>
 </div>
-<script type="module" src="app.js?v=2026.12.11-5"></script>
+<script type="module" src="app.js?v=2026.12.11-6"></script>
 </body>
 </html>

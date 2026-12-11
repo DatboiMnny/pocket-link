@@ -230,3 +230,16 @@ html.playing body{background:linear-gradient(180deg,#efe7d6,#ddd2bb)}
 .switch input:checked+.track::after{transform:translateX(22px)}
 .switch .txt b{display:block;font:700 12px/1.2 var(--mono);letter-spacing:.12em;text-transform:uppercase}
 .switch .txt small{display:block;margin-top:3px;font:500 13.5px/1.4 var(--sans);color:var(--muted)}
+
+/* home: continue, grouped games, foldable guide */
+.btn.big{padding:18px 14px;font-size:15px}
+.hero h2{margin-bottom:2px}
+.list li.group{padding:14px 0 4px;border-top:0;font:700 11px/1 var(--mono);letter-spacing:.2em;text-transform:uppercase;color:var(--orange2)}
+.list li.group::after{content:"";flex:1;height:2px;background:var(--line)}
+.list li.group:first-child{padding-top:6px}
+.need summary.h2sum{list-style:none;cursor:pointer;font:inherit;color:inherit;letter-spacing:0;text-transform:none}
+.need summary.h2sum::-webkit-details-marker{display:none}
+.need summary.h2sum h2{margin:0}
+.need summary.h2sum h2::after{content:"Show";margin-left:auto;margin-right:56px;font:700 10px var(--mono);letter-spacing:.1em;color:var(--orange2)}
+.need details[open]>summary.h2sum h2::after{content:"Hide"}
+.need details[open]>summary.h2sum{margin-bottom:6px}

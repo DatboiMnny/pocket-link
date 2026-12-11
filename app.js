@@ -7,7 +7,7 @@ const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const BUTTONS = ["a", "b", "select", "start", "right", "left", "up", "down", "r", "l"];
 const GAMES = "/data/games/", SAVES = "/data/saves/", LINKDIR = "/data/link/";
-const VERSION = "2026.12.11-5";
+const VERSION = "2026.12.11-6";
 const PEER_PREFIX = "pocketlink-";
 // Optional self-hosted PeerJS server: ?peerserver=host:port (used for testing). Default is the free PeerJS cloud.
 const PEER_OPTS = (() => {
@@ -163,16 +163,37 @@ function refreshLists() {
   const gl = $("#gameList");
   gl.innerHTML = "";
   if (!games.length) gl.innerHTML = '<li class="empty">No games yet. Tap “Add game”.</li>';
+  const order = ["FireRed", "LeafGreen", "Ruby", "Sapphire", "Emerald"];
+  const groups = [["Kanto", []], ["Hoenn", []], ["Other games", []]];
   for (const g of games) {
-    const li = document.createElement("li");
-    li.innerHTML = `<span class="name"><b></b><small></small></span><button class="btn small primary">Play</button><button class="btn small" title="More">⋯</button>`;
     const info = identify(g);
-    li.querySelector(".name b").textContent = info?.name ? "Pokémon " + info.name : pretty(g);
-    li.querySelector(".name small").textContent = info?.name ? `${info.region} · ${info.lang} · ${g}` : g;
-    li.children[1].onclick = () => startSingle(g);
-    li.children[2].onclick = () => gameMenu(g);
-    gl.append(li);
+    groups[info?.region === "Kanto" ? 0 : info?.region === "Hoenn" ? 1 : 2][1].push(g);
   }
+  for (const [title, list] of groups) {
+    if (!list.length) continue;
+    list.sort((a, b) => order.indexOf(identify(a)?.name) - order.indexOf(identify(b)?.name));
+    const h = document.createElement("li"); h.className = "group"; h.textContent = title; gl.append(h);
+    for (const g of list) {
+      const li = document.createElement("li");
+      li.innerHTML = `<span class="name"><b></b><small></small></span><button class="btn small primary">Start</button><button class="btn small" title="More">⋯</button>`;
+      const info = identify(g);
+      li.querySelector(".name b").textContent = info?.name ? "Pokémon " + info.name : pretty(g);
+      li.querySelector(".name small").textContent = exists(SAVES + base(g) + ".sav") ? "Has a save file on this phone" : "No save yet: starts a new game";
+      li.children[1].onclick = () => startSingle(g);
+      li.children[2].onclick = () => gameMenu(g);
+      gl.append(li);
+    }
+  }
+  // Continue: the last game played, if it's still here
+  let last = null; try { last = localStorage.getItem("pl-last"); } catch {}
+  if (last && games.includes(last)) {
+    $("#continueCard").hidden = false;
+    $("#continueBtn").textContent = "Continue " + pretty(last);
+    $("#continueHint").textContent = "Pick up where you left off.";
+    $("#continueBtn").onclick = () => startSingle(last);
+  } else $("#continueCard").hidden = true;
+  // the setup guide folds away once there's a game to play
+  $("#needBox").open = !games.length;
   const saves = ls(SAVES).filter((s) => /\.(sav|srm)$/i.test(s)).sort();
   const sl = $("#saveList");
   sl.innerHTML = "";
@@ -465,6 +486,7 @@ async function startSingle(g) {
   const rp = await romPath(g);
   if (!M.loadGame(rp, SAVES + base(g) + ".sav")) { toast("Couldn't start that game"); detachMainScreen(); return; }
   mode = "single"; session = { title: pretty(g) };
+  try { localStorage.setItem("pl-last", g); } catch {}
   audioKicked = false; kickAudio();
   M.setVolume(muted ? 0 : 1);
   setFF(1);
