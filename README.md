@@ -22,6 +22,13 @@ START opens a pixel-art world map with every region as an island: Kanto (with th
 - Save offsets, Fly flags and Fly spots come from the pret decompilations (`world.js`). Checksums are verified before and recomputed after the edit; a save that doesn't check out is left alone. Japanese versions are not edited.
 - The map art is generated (`worldmap.js`): terrain painted pixel by pixel, scaled up with crisp pixels, a built-in 5×7 pixel font for town names, and a CSS-transform camera for smooth zooming.
 
+## Friends
+The Friends button on the home screen opens a trainer card with your name (read from your save) and an 8-character friend code. "Send my code" shares a link that adds you when opened.
+- Add friends by code. They get a request and add you back. Friends show as online while they have Pocket Link open.
+- Your party (from the Kanto or Hoenn save you pick) is shown to friends, unless you switch that off. *Show* sends one Pokémon to every online friend as a pop-up, and they can ask to trade for it.
+- **Trade** and **Battle** send an invite. Your phone opens an online link room with your game; when your friend taps YES, they join it automatically as Player 2 with their own save for that region (or a fresh one). Then both of you go to the Cable Club on the 2nd floor of any Pokémon Center. Pokémon only change hands through the game's own trades: nothing is copied into a save.
+- There's no server of our own: the app listens on a PeerJS id made from your friend code while it's open (`friends.js`), and friends talk directly over WebRTC. Friends, codes and names stay in this browser's storage.
+
 ## Nintendo DS (Johto, Sinnoh, Unova)
 Add a `.nds` file (or a zip with one) and Pokémon HeartGold/SoulSilver show up as **Johto**, Diamond/Pearl/Platinum as **Sinnoh**, Black/White/Black 2/White 2 as **Unova** (other DS games appear under "Other games").
 - DS games run in `ds.html`, a frame with [EmulatorJS](https://emulatorjs.org) and the DeSmuME 2015 core (`vendor/emulatorjs/`). The frame is only loaded while a DS game runs, so its memory is freed when you quit.

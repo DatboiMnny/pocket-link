@@ -202,3 +202,50 @@ export function travel(bytes, gameName, townId) {
 
 // Test helper: is this a Gen 3 save at all?
 export const isGen3Save = (bytes) => !!readSave(bytes);
+
+// ---------- trainer and party (for the Friends tab) ----------
+// Gen 3 text encoding (Western versions), enough for names and nicknames.
+const CHARS = (() => {
+  const m = { 0x00: " ", 0xAB: "!", 0xAC: "?", 0xAD: ".", 0xAE: "-", 0xB0: "…", 0xB1: "“", 0xB2: "”", 0xB3: "‘", 0xB4: "’", 0xB5: "♂", 0xB6: "♀", 0xB8: ",", 0xBA: "/" };
+  for (let i = 0; i < 10; i++) m[0xA1 + i] = String(i);
+  for (let i = 0; i < 26; i++) { m[0xBB + i] = String.fromCharCode(65 + i); m[0xD5 + i] = String.fromCharCode(97 + i); }
+  return m;
+})();
+export function decodeText(b, o, n) {
+  let s = "";
+  for (let i = 0; i < n; i++) { const c = b[o + i]; if (c === 0xFF) break; s += CHARS[c] ?? ""; }
+  return s.trim();
+}
+// order of the four encrypted substructures (Growth, Attacks, EVs, Misc) by personality % 24
+const ORDER = ["GAEM", "GAME", "GEAM", "GEMA", "GMAE", "GMEA", "AGEM", "AGME", "AEGM", "AEMG", "AMGE", "AMEG",
+  "EGAM", "EGMA", "EAGM", "EAMG", "EMGA", "EMAG", "MGAE", "MGEA", "MAGE", "MAEG", "MEGA", "MEAG"];
+// Reads one 100-byte party Pokémon. Returns { species, level, nick, egg, shiny } or null.
+function readMon(b, o, SPECIES) {
+  const pid = u32(b, o), otid = u32(b, o + 4);
+  if (!pid && !otid) return null;
+  const key = (pid ^ otid) >>> 0, gi = ORDER[pid % 24].indexOf("G"), mi = ORDER[pid % 24].indexOf("M");
+  const word = (sub, off) => (u32(b, o + 32 + sub * 12 + off) ^ key) >>> 0;
+  const species = word(gi, 0) & 0xFFFF;
+  const egg = !!(b[o + 19] & 4) || !!((word(mi, 4) >>> 30) & 1);
+  // shiny: trainer ID ^ secret ID ^ personality halves < 8
+  const shiny = (((otid & 0xFFFF) ^ (otid >>> 16) ^ (pid & 0xFFFF) ^ (pid >>> 16)) & 0xFFFF) < 8;
+  if (!species || species > 411) return null;
+  return { species, name: egg ? "Egg" : SPECIES[species], level: b[o + 84], nick: egg ? "Egg" : decodeText(b, o + 8, 10), egg, shiny };
+}
+// The trainer on this save: { name, gender, id, party: [...] }
+export function readTrainer(bytes, gameName, SPECIES) {
+  const fam = FAMILY[gameName], save = readSave(bytes);
+  if (!fam || !save) return null;
+  const s0 = save.sec[0], partyOff = fam === "frlg" ? 0x34 : 0x234;
+  const at = (off) => sb1(save, off);
+  const count = Math.min(6, bytes[at(partyOff)]);
+  const party = [];
+  // a Pokémon (100 bytes) can straddle two sections, so copy it out first
+  for (let i = 0; i < count; i++) {
+    const buf = new Uint8Array(100);
+    for (let j = 0; j < 100; j++) buf[j] = bytes[at(partyOff + 4 + i * 100 + j)];
+    const m = readMon(buf, 0, SPECIES);
+    if (m) party.push(m);
+  }
+  return { name: decodeText(bytes, s0, 7), gender: bytes[s0 + 8] ? "f" : "m", id: u16(bytes, s0 + 10), party };
+}

@@ -11,7 +11,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="style.css?v=2026.12.11-17">
+<link rel="stylesheet" href="style.css?v=2026.12.11-18">
 <!-- GitHub Pages can't send the headers the emulator's threads need; this service worker adds them. -->
 <script src="coi-serviceworker.js"></script>
 </head>
@@ -28,6 +28,8 @@
     <div id="bootMsg" class="glass notice">Starting the emulator…</div>
 
     <button class="startbtn" id="startBtn"><span>START</span><small id="startSub">Open the world map</small></button>
+
+    <button class="friendsbtn" id="friendsBtn"><span class="fball-lg"></span><span><b>Friends</b><small>Add friends, show off your team, trade and battle</small></span><em id="friendsBadge" hidden></em></button>
 
     <div class="glass card">
       <div class="card-head"><h2>Link cable</h2></div>
@@ -85,6 +87,28 @@
     <header class="top"><button class="btn icon" id="wmBack" aria-label="Back">‹</button><h1 id="wmTitle">World map</h1></header>
     <div class="wmframe" id="worldMap" role="img" aria-label="World map of every region"></div>
     <div id="wmCard" class="wmcard"></div>
+  </section>
+
+  <!-- ===== Friends ===== -->
+  <section id="friends" class="view fview">
+    <header class="top"><button class="btn icon" data-home>‹</button><h1>Friends</h1></header>
+    <div class="tcard">
+      <div class="tc-top"><span>TRAINER CARD</span><span class="fstate"><i id="fState" class="fdot off"></i><span id="fStateText">Offline</span></span></div>
+      <div class="tc-name"><span>NAME</span><b id="fName">TRAINER</b><button class="tc-edit" id="fRename" aria-label="Change name">✎</button></div>
+      <div class="tc-code"><span>FRIEND CODE</span><b id="fCode">---- ----</b></div>
+      <button class="wm-opt primary" id="fCopy">Send my code</button>
+    </div>
+    <div class="fbox">
+      <b class="wm-h">Add a friend</b>
+      <div class="fadd"><input id="fAddCode" maxlength="9" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="FRIEND CODE"><button class="wm-opt primary" id="fAddBtn">Add</button></div>
+    </div>
+    <div class="fbox" id="fRequestsBox" hidden><b class="wm-h">Friend requests</b><ul class="flist" id="fRequests"></ul></div>
+    <div class="fbox"><b class="wm-h">Friends</b><p class="wm-say small">Friends show as online while they have Pocket Link open. Trade and Battle open a link cable between you: then both go to the 2nd floor of a Pokémon Center.</p><ul class="flist" id="fList"></ul></div>
+    <div class="fbox">
+      <b class="wm-h">My team</b>
+      <div class="fteamhead"><select id="fTeamRegion"></select><label class="fsw"><input type="checkbox" id="fShare"> Friends can see it</label></div>
+      <ul class="flist" id="fTeam"></ul>
+    </div>
   </section>
 
   <!-- ===== Local link setup ===== -->
@@ -244,8 +268,10 @@
     </div>
   </div>
 
-  <div id="toast" class="toast" hidden></div>
+<div id="fPop" class="fpop" hidden role="dialog" aria-live="polite"><div class="wmcard"><div class="fmon" hidden></div><b class="wm-h"></b><p class="wm-say"></p><div class="wm-btns"></div></div></div>
+<div id="fWait" class="fpop" hidden role="dialog" aria-live="polite"><div class="wmcard"><b class="wm-h">Link cable</b><p class="wm-say"></p><div class="wm-btns"><button class="wm-opt" id="fWaitCancel">Cancel</button></div></div></div>
+<div id="toast" class="toast" hidden></div>
 </div>
-<script type="module" src="app.js?v=2026.12.11-17"></script>
+<script type="module" src="app.js?v=2026.12.11-18"></script>
 </body>
 </html>

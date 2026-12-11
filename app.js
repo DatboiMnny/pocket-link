@@ -5,12 +5,14 @@ import { applyMix } from "./mix.js";
 import * as DSS from "./ds-store.js";
 import * as WORLD from "./world.js";
 import { createWorldMap } from "./worldmap.js";
+import { SPECIES } from "./species.js";
+import { initFriends } from "./friends.js";
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const BUTTONS = ["a", "b", "select", "start", "right", "left", "up", "down", "r", "l"];
 const GAMES = "/data/games/", SAVES = "/data/saves/", LINKDIR = "/data/link/";
-const VERSION = "2026.12.11-17";
+const VERSION = "2026.12.11-18";
 const PEER_PREFIX = "pocketlink-";
 // Optional self-hosted PeerJS server: ?peerserver=host:port (used for testing). Default is the free PeerJS cloud.
 const PEER_OPTS = (() => {
@@ -102,7 +104,8 @@ async function boot() {
   await loadDsIndex();
   refreshLists();
   $("#ver").textContent = "v" + VERSION;
-  window.__pl = { get wm() { return wm; }, M, get mode() { return mode; }, startLocalLink, startSingle, startDS, quit, DSS }; // handy for debugging
+  friends = initFriends(friendDeps());
+  window.__pl = { get wm() { return wm; }, get friends() { return friends; }, M, get mode() { return mode; }, startLocalLink, startSingle, startDS, quit, DSS }; // handy for debugging
 }
 
 // ---------- game recognition ----------
@@ -969,6 +972,52 @@ $("#linkStartBtn").onclick = () => startLocalLink({
 });
 $$("[data-back]").forEach((b) => (b.onclick = () => { netClose(); show("home"); }));
 
+// ---------- friends (friends.js) ----------
+let friends = null;
+// Kanto/Hoenn games that have a save: these can trade and battle over the link cable
+function gbaRegionsWithSave() {
+  const games = allGames(), out = [];
+  for (const r of REGIONS) {
+    const list = regionGames(r, games).filter((g) => !isDS(g));
+    const g = list.length ? (list.includes(regionPick(r, list)) ? regionPick(r, list) : list[0]) : null;
+    if (g && hasSave(g)) out.push({ id: r.id, g, game: identify(g)?.name || pretty(g), save: base(g) + ".sav" });
+  }
+  let last = null; try { last = localStorage.getItem("pl-last"); } catch {}
+  return out.sort((a, b) => (b.g === last) - (a.g === last));
+}
+function friendDeps() {
+  return {
+    $, toast, show, loadPeer, PEER_PREFIX, PEER_OPTS,
+    teamRegions: () => gbaRegionsWithSave().filter((r) => WORLD.FAMILY[r.game]),
+    linkRegions: gbaRegionsWithSave,
+    trainer(regionId) {
+      const regs = gbaRegionsWithSave().filter((r) => WORLD.FAMILY[r.game]);
+      const r = regs.find((x) => x.id === regionId) || regs[0];
+      if (!r) return null;
+      try {
+        const t = WORLD.readTrainer(M.FS.readFile(SAVES + r.save), r.game, SPECIES);
+        return t && { ...t, region: r.id, game: r.game };
+      } catch (e) { console.warn("trainer", e); return null; }
+    },
+    async hostInvite(r) {
+      if (mode) await quit(true);
+      const code = makeCode();
+      return (await openRoom(code, { p1Game: r.g, p1Save: r.save, p2Game: r.g })) ? code : null;
+    },
+    async joinInvite(regionId, room) {
+      if (mode) await quit(true);
+      const r = REGIONS.find((x) => x.id === regionId);
+      const list = r ? regionGames(r, allGames()).filter((g) => !isDS(g)) : [];
+      const g = list.find(hasSave);
+      joinRoom(room, g ? base(g) + ".sav" : "");
+    },
+    cancelHost() { netClose(); hostState = null; },
+    onLinkStatus(fn) { linkStatusHook = fn; },
+    badge(t) { $("#friendsBadge").textContent = t; $("#friendsBadge").hidden = !t; },
+  };
+}
+$("#friendsBtn").onclick = () => { if (!friends) return toast("Still starting up. Try again in a moment."); friends.open(); };
+
 // ---------- online link (PeerJS / WebRTC) ----------
 // The host's phone runs both linked GBAs. The friend's screen is streamed to them as video,
 // and their button presses come back over a data channel. Only the host needs the game file.
@@ -998,26 +1047,32 @@ $$("#onlineTabs button").forEach((b) => (b.onclick = () => {
 let hostState = null;
 $("#hostCreateBtn").onclick = async () => {
   if (!ls(GAMES).length) return toast("Add a game first");
+  await openRoom(makeCode());
+};
+// Opens an online room with this code. Friends invites call this too, with hostState.auto set.
+let linkStatusHook = null; // the Friends tab listens to link progress through this
+function hostSay(t) { $("#hostStatus").textContent = t; linkStatusHook?.(t); }
+async function openRoom(code, auto = null) {
   netClose();
   const Peer = await loadPeer().catch(() => null);
-  if (!Peer) return toast("Couldn't load the online link library");
-  const code = makeCode();
-  hostState = { code, guestSave: null, guestSaveName: null, started: false };
+  if (!Peer) { toast("Couldn't load the online link library"); return false; }
+  hostState = { code, guestSave: null, guestSaveName: null, started: false, auto };
   $("#hostRoom").hidden = false;
   $("#hostCode").textContent = code;
-  $("#hostStatus").textContent = "Opening room…";
+  hostSay("Opening room…");
   $("#hostStartBtn").disabled = true;
   peer = new Peer(PEER_PREFIX + code, { debug: 1, ...PEER_OPTS });
-  peer.on("open", () => ($("#hostStatus").textContent = "Waiting for your friend…"));
-  peer.on("error", (e) => { $("#hostStatus").textContent = "Connection problem: " + (e.type || e.message); });
+  peer.on("open", () => hostSay("Waiting for your friend…"));
+  peer.on("error", (e) => hostSay("Connection problem: " + (e.type || e.message)));
   peer.on("connection", (c) => {
     if (conn && conn.open) { c.on("open", () => { c.send({ t: "status", text: "Room is full" }); setTimeout(() => c.close(), 300); }); return; }
     conn = c;
     c.on("data", hostOnData);
-    c.on("open", () => { $("#hostStatus").textContent = "Friend connected."; $("#hostStartBtn").disabled = false; c.send({ t: "status", text: "Connected. Waiting for the host to start…" }); });
-    c.on("close", () => { if (mode === "host") { toast("Your friend left"); releaseAll(2); } else $("#hostStatus").textContent = "Your friend left. Waiting…"; $("#hostStartBtn").disabled = true; });
+    c.on("open", () => { hostSay("Friend connected."); $("#hostStartBtn").disabled = false; c.send({ t: "status", text: "Connected. Waiting for the host to start…" }); });
+    c.on("close", () => { if (mode === "host") { toast("Your friend left"); releaseAll(2); } else hostSay("Your friend left. Waiting…"); $("#hostStartBtn").disabled = true; });
   });
-};
+  return true;
+}
 function hostOnData(m) {
   if (!m || typeof m !== "object") return;
   if (m.t === "k" && mode === "host" && BUTTONS.includes(m.b)) press(m.b, !!m.d, 2);
@@ -1025,8 +1080,10 @@ function hostOnData(m) {
     if (m.save && m.save.bytes) {
       hostState.guestSave = new Uint8Array(m.save.bytes);
       hostState.guestSaveName = m.save.name;
-      $("#hostStatus").textContent = `Friend connected with their save (${m.save.name}).`;
-    } else $("#hostStatus").textContent = "Friend connected (fresh save).";
+      hostSay(`Friend connected with their save (${m.save.name}).`);
+    } else hostSay("Friend connected (fresh save).");
+    // invited from the Friends tab: start as soon as they're in
+    if (hostState.auto && !hostState.started) { hostState.started = true; const a = hostState.auto; startHostSession(a.p1Game, a.p1Save, a.p2Game); }
   } else if (m.t === "getSave") hostSendSave();
 }
 async function hostSendSave() {
@@ -1036,9 +1093,11 @@ async function hostSendSave() {
   if (exists(p)) conn.send({ t: "save", name: hostState?.guestSaveName || (hostState?.p2Game ? base(hostState.p2Game) + ".sav" : "linked.sav"), bytes: M.FS.readFile(p) });
   else conn.send({ t: "status", text: "No save yet. Save in the game first." });
 }
-$("#hostStartBtn").onclick = async () => {
+$("#hostStartBtn").onclick = () => {
   if (!conn?.open) return;
-  const p1Game = $("#h1Game").value, p1Save = $("#h1Save").value, p2Game = $("#h2Game").value;
+  startHostSession($("#h1Game").value, $("#h1Save").value, $("#h2Game").value);
+};
+async function startHostSession(p1Game, p1Save, p2Game) {
   const gp = LINKDIR + "guest.sav";
   try { M.FS.unlink(gp); } catch {}
   if (hostState.guestSave) M.FS.writeFile(gp, hostState.guestSave);
@@ -1068,7 +1127,8 @@ $("#hostStartBtn").onclick = async () => {
   $("#turnSwitch").hidden = true;
   show("play");
   startAutosync();
-};
+  linkStatusHook?.("started");
+}
 async function hostEnd() {
   await sync(true);
   await hostSendSave().catch(() => {});
@@ -1081,37 +1141,40 @@ async function hostEnd() {
 // ----- guest -----
 let guestState = null;
 function guestSend(m) { if (conn?.open) conn.send(m); }
-$("#joinBtn").onclick = async () => {
+$("#joinBtn").onclick = () => {
   const code = $("#joinCode").value.trim().toUpperCase();
   if (code.length !== 6) return toast("Enter the 6-character code");
+  joinRoom(code, $("#joinSave").value);
+};
+function joinSay(t) { $("#joinStatus").textContent = t; linkStatusHook?.(t); }
+async function joinRoom(code, saveName) {
   netClose();
   const Peer = await loadPeer().catch(() => null);
   if (!Peer) return toast("Couldn't load the online link library");
-  const saveName = $("#joinSave").value;
   guestState = { saveName: saveName || null };
-  $("#joinStatus").textContent = "Connecting…";
+  joinSay("Connecting…");
   peer = new Peer(undefined, { debug: 1, ...PEER_OPTS });
-  peer.on("error", (e) => { $("#joinStatus").textContent = e.type === "peer-unavailable" ? "No room with that code." : "Connection problem: " + (e.type || e.message); $("#guestStatus").textContent = "Connection problem"; });
+  peer.on("error", (e) => { joinSay(e.type === "peer-unavailable" ? "No room with that code." : "Connection problem: " + (e.type || e.message)); $("#guestStatus").textContent = "Connection problem"; });
   peer.on("open", () => {
     conn = peer.connect(PEER_PREFIX + code, { reliable: true });
     conn.on("open", () => {
-      $("#joinStatus").textContent = "Connected. Waiting for the host to start…";
+      joinSay("Connected. Waiting for the host to start…");
       const save = saveName && exists(SAVES + saveName) ? { name: saveName, bytes: M.FS.readFile(SAVES + saveName) } : null;
       conn.send({ t: "hello", save });
     });
     conn.on("data", guestOnData);
-    conn.on("close", () => { $("#guestStatus").textContent = "Host disconnected"; $("#joinStatus").textContent = "Disconnected."; });
+    conn.on("close", () => { $("#guestStatus").textContent = "Host disconnected"; joinSay("Disconnected."); });
   });
   peer.on("call", (c) => {
     call = c;
     c.answer();
     c.on("stream", (s) => { const v = $("#guestVideo"); v.srcObject = s; v.play().catch(() => {}); });
   });
-};
+}
 function guestOnData(m) {
   if (!m || typeof m !== "object") return;
-  if (m.t === "status") { $("#joinStatus").textContent = m.text; $("#guestStatus").textContent = m.text; }
-  else if (m.t === "started") { mode = "guest"; $("#guestStatus").textContent = "Playing " + (m.title || "") + " (Player 2)"; show("guest"); }
+  if (m.t === "status") { joinSay(m.text); $("#guestStatus").textContent = m.text; }
+  else if (m.t === "started") { linkStatusHook?.("started"); mode = "guest"; $("#guestStatus").textContent = "Playing " + (m.title || "") + " (Player 2)"; show("guest"); }
   else if (m.t === "save" && m.bytes) {
     const name = guestState?.saveName || safeName(m.name || "linked.sav");
     const p = SAVES + name;
