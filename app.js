@@ -7,7 +7,7 @@ const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const BUTTONS = ["a", "b", "select", "start", "right", "left", "up", "down", "r", "l"];
 const GAMES = "/data/games/", SAVES = "/data/saves/", LINKDIR = "/data/link/";
-const VERSION = "2026.12.11-9";
+const VERSION = "2026.12.11-10";
 const PEER_PREFIX = "pocketlink-";
 // Optional self-hosted PeerJS server: ?peerserver=host:port (used for testing). Default is the free PeerJS cloud.
 const PEER_OPTS = (() => {
@@ -442,10 +442,11 @@ for (const ev of ["pointerup", "touchend", "click", "keydown"]) addEventListener
 // Build an on-screen gamepad. `player` is which linked GBA it drives (or null for the active one).
 function buildPad(el, player) {
   el.innerHTML = `
+    <div class="abwell"></div><div class="grille"><i></i><i></i><i></i><i></i><i></i><i></i></div>
     <div class="dpad"><i class="h"></i><i class="v"></i><em class="u"></em><em class="d"></em><em class="l"></em><em class="r"></em></div>
     <div class="b L" data-b="l">L</div><div class="b R" data-b="r">R</div>
     <div class="b B" data-b="b">B</div><div class="b A" data-b="a">A</div>
-    <div class="b SEL" data-b="select">SELECT</div><div class="b STA" data-b="start">START</div>`;
+    <div class="b SEL" data-b="select" data-label="SELECT"></div><div class="b STA" data-b="start" data-label="START"></div>`;
   const held = new Map(); // pointerId -> button
   for (const b of el.querySelectorAll(".b")) {
     const name = b.dataset.b;
