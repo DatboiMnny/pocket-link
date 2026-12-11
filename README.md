@@ -20,6 +20,9 @@ Arrows = D-pad, X = A, Z = B, A/S = L/R, Enter = Start, Backspace = Select. In t
 - The emulator uses threads, which need cross-origin isolation. GitHub Pages can't send the headers, so `coi-serviceworker.js` adds them (the page reloads itself once on first visit).
 - Online link uses the free PeerJS cloud server for the handshake and its public STUN/TURN servers.
 
+## Look
+80s cyberpunk: neon synthwave sun and grid, scanlines, Orbitron / Share Tech Mono / Press Start 2P fonts (SIL OFL, `vendor/fonts/`). A one-time welcome pop-up explains the app (reopen with the ? button), and the home screen lists the supported games and recognises each added file from its cartridge header.
+
 ## Third-party code (in `vendor/`)
 - mGBA wasm build: MPL-2.0 (`vendor/mgba/LICENSE`)
 - PeerJS 1.5.5: MIT (`vendor/LICENSE-peerjs`)

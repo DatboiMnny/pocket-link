@@ -29,12 +29,16 @@ function toast(msg, ms = 2200) {
 }
 function show(id) {
   $$(".view").forEach((v) => v.classList.toggle("active", v.id === id));
+  document.documentElement.classList.toggle("playing", ["play", "split", "guest"].includes(id));
   window.scrollTo(0, 0);
 }
 const ls = (dir) => { try { return M.FS.readdir(dir).filter((f) => f !== "." && f !== ".."); } catch { return []; } };
 const exists = (p) => M.FS.analyzePath(p).exists;
 const base = (name) => name.replace(/\.[^.]+$/, "");
-const pretty = (name) => base(name).replace(/[_]+/g, " ");
+const pretty = (name) => {
+  const i = M && /\.gba$/i.test(name) && exists(GAMES + name) ? identify(name) : null;
+  return i?.name ? "Pokémon " + i.name : base(name).replace(/[_]+/g, " ");
+};
 let syncTimer = null;
 function sync(now) {
   clearTimeout(syncTimer);
@@ -82,6 +86,46 @@ async function boot() {
   window.__pl = { M, get mode() { return mode; }, startLocalLink, startSingle, quit }; // handy for debugging
 }
 
+// ---------- game recognition ----------
+// Reads the 4-letter game code from the cartridge header (0xAC). Only Gen 3 Pokémon get names here.
+const KNOWN = {
+  BPR: { name: "FireRed", region: "Kanto", color: "#ff3d3d" },
+  BPG: { name: "LeafGreen", region: "Kanto", color: "#4dff6a" },
+  AXV: { name: "Ruby", region: "Hoenn", color: "#ff2b6e" },
+  AXP: { name: "Sapphire", region: "Hoenn", color: "#2b8cff" },
+  BPE: { name: "Emerald", region: "Hoenn", color: "#1fffb0" },
+};
+const LANG = { E: "English", P: "English (EU)", J: "Japanese", F: "French", D: "German", S: "Spanish", I: "Italian" };
+const idCache = new Map();
+function identify(g) {
+  if (idCache.has(g)) return idCache.get(g);
+  let info = null;
+  try {
+    if (/\.gba$/i.test(g)) {
+      const st = M.FS.open(GAMES + g, "r"), buf = new Uint8Array(0xC0);
+      M.FS.read(st, buf, 0, 0xC0, 0); M.FS.close(st);
+      const code = String.fromCharCode(...buf.slice(0xAC, 0xB0));
+      const k = KNOWN[code.slice(0, 3)];
+      if (k) info = { ...k, code, lang: LANG[code[3]] || code[3] };
+      else info = { code };
+    }
+  } catch (e) { console.warn(e); }
+  idCache.set(g, info);
+  return info;
+}
+function renderNeed(games) {
+  const have = new Set(games.map((g) => identify(g)?.name).filter(Boolean));
+  const el = $("#needGames");
+  el.innerHTML = "";
+  for (const k of Object.values(KNOWN)) {
+    const d = document.createElement("div");
+    d.className = "g"; d.style.setProperty("--c", k.color);
+    d.innerHTML = `<span class="dot"></span><span class="mid"><b>Pokémon ${k.name}</b><small>${k.region} · Game Boy Advance · .gba</small></span>` +
+      (have.has(k.name) ? '<span class="chip ok">Added ✓</span>' : '<span class="chip no">Not added</span>');
+    el.append(d);
+  }
+}
+
 // ---------- library ----------
 function refreshLists() {
   if (!M) return;
@@ -91,8 +135,10 @@ function refreshLists() {
   if (!games.length) gl.innerHTML = '<li class="empty">No games yet. Tap “Add game”.</li>';
   for (const g of games) {
     const li = document.createElement("li");
-    li.innerHTML = `<span class="name"></span><button class="btn small primary">Play</button><button class="btn small" title="More">⋯</button>`;
-    li.querySelector(".name").textContent = pretty(g);
+    li.innerHTML = `<span class="name"><b></b><small></small></span><button class="btn small primary">Play</button><button class="btn small" title="More">⋯</button>`;
+    const info = identify(g);
+    li.querySelector(".name b").textContent = info?.name ? "Pokémon " + info.name : pretty(g);
+    li.querySelector(".name small").textContent = info?.name ? `${info.region} · ${info.lang} · ${g}` : g;
     li.children[1].onclick = () => startSingle(g);
     li.children[2].onclick = () => gameMenu(g);
     gl.append(li);
@@ -113,6 +159,7 @@ function refreshLists() {
     sl.append(li);
   }
   fillGameSelects(games, saves);
+  renderNeed(games);
 }
 
 function fillGameSelects(games, saves) {
@@ -159,6 +206,7 @@ $("#romInput").onchange = async (e) => {
   const f = e.target.files[0]; e.target.value = "";
   if (!f || !M) return;
   if (!/\.(gba|gbc|gb|zip|7z)$/i.test(f.name)) return toast("That doesn't look like a game file (.gba)");
+  idCache.delete(safeName(f.name));
   M.FS.writeFile(GAMES + safeName(f.name), await readFile(f));
   await sync(true); refreshLists(); toast("Added " + pretty(f.name));
 };
@@ -591,6 +639,12 @@ $("#guestLeaveBtn").onclick = () => {
   BUTTONS.forEach((b) => guestSend({ t: "k", b, d: 0 }));
   netClose(); mode = null; $("#guestVideo").srcObject = null; show("home"); refreshLists();
 };
+
+// ---------- welcome (shown once) ----------
+function showWelcome() { $("#welcome").hidden = false; }
+$("#welcomeOk").onclick = () => { $("#welcome").hidden = true; try { localStorage.setItem("pl-welcome-seen", "1"); } catch {} };
+$("#helpBtn").onclick = showWelcome;
+try { if (!localStorage.getItem("pl-welcome-seen")) showWelcome(); } catch { showWelcome(); }
 
 // ---------- lifecycle ----------
 document.addEventListener("visibilitychange", () => { if (document.hidden && M && mode && mode !== "guest") sync(true); });

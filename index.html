@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
-<meta name="theme-color" content="#b65a86">
+<meta name="theme-color" content="#0a0118">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -21,10 +21,29 @@
   <!-- ===== Home / library ===== -->
   <section id="home" class="view active">
     <header class="top">
-      <div class="brand"><span class="logo"></span><div><h1>Pocket Link</h1><p>GBA player with link cable</p></div></div>
+      <div class="brand"><span class="logo"></span><div><h1>Pocket Link</h1><p>GBA // link cable</p></div></div>
+      <button class="btn icon" id="helpBtn" title="How it works" style="margin-left:auto">?</button>
     </header>
 
     <div id="bootMsg" class="glass notice">Starting the emulator…</div>
+
+    <div class="glass card need" id="needCard">
+      <h2>What you need</h2>
+      <p class="hint">One of these Game Boy Advance games, as a <b>.gba</b> file, from a copy you own (for example backed up from your own cartridge). Pocket Link doesn't include or download games.</p>
+      <div class="games" id="needGames"></div>
+      <ol>
+        <li><b>Get your game file</b> onto this phone (Files app, Downloads, iCloud or Google Drive all work).</li>
+        <li>Tap <b>Add game</b> below and pick it. It's saved on this phone, so you only do this once.</li>
+        <li>Tap <b>Play</b>. Linking with a friend? Use the same language version (e.g. both English).</li>
+      </ol>
+      <p class="hint">Joining a friend's game online? <b>You don't need a game file at all.</b> Tap “Online with a friend” → Join.</p>
+      <details>
+        <summary>Which games link together?</summary>
+        <p>FireRed ⇄ LeafGreen: trade and battle once you reach the Cable Club (2F of any Pokémon Center).<br>
+        Ruby ⇄ Sapphire ⇄ Emerald: same, from the Cable Club.<br>
+        FireRed/LeafGreen ⇄ Ruby/Sapphire/Emerald: works after the FireRed/LeafGreen post-game quest on One Island (fixing the Network Machine).</p>
+      </details>
+    </div>
 
     <div class="glass card">
       <div class="card-head"><h2>Your games</h2><button class="btn primary" id="addGameBtn">Add game</button></div>
@@ -168,6 +187,28 @@
         <button class="btn" id="sheetClose">Back to game</button>
         <button class="btn danger" id="quitBtn">Quit</button>
       </div>
+    </div>
+  </div>
+
+  <!-- ===== one-time welcome ===== -->
+  <div id="welcome" class="sheet center" hidden>
+    <div class="glass sheet-body welcome">
+      <h2>Welcome to Pocket Link</h2>
+      <p class="lead">A Game Boy Advance player for your phone, with a link cable built in.</p>
+      <h3>How to play</h3>
+      <ul>
+        <li>Tap <b>Add game</b> and pick your own .gba file (FireRed, LeafGreen, Ruby, Sapphire or Emerald).</li>
+        <li>Tap <b>Play</b>. Use the on-screen D-pad, A, B, L, R, Start and Select. Turn your phone sideways for a wider view.</li>
+        <li>Save inside the game as usual. Your progress stays on this phone.</li>
+      </ul>
+      <h3>What you can do</h3>
+      <ul>
+        <li><b>Save states:</b> instant snapshots from the Menu, 4 slots.</li>
+        <li><b>Fast forward:</b> tap 1× to speed up to 2× or 4×.</li>
+        <li><b>Link on one phone:</b> trade or battle between two saves, taking turns or face to face.</li>
+        <li><b>Link online:</b> host a room and send your friend the 6-letter code. They join from their phone, trade or battle, then take their save home.</li>
+      </ul>
+      <button class="btn primary wide" id="welcomeOk">Let's go</button>
     </div>
   </div>
 
