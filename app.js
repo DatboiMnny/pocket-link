@@ -275,7 +275,7 @@ $("#romInput").onchange = async (e) => {
     let bytes = await readFile(f);
     input.value = "";
     let name = f.name || "game";
-    let kind = sniff(bytes);
+    let kind = sniff(bytes) || (/\.gba$/i.test(name) ? "gba" : /\.gbc?$/i.test(name) ? "gb" : null);
     if (kind === "zip") {
       ({ name, bytes } = await unzipGame(bytes));
       kind = sniff(bytes) || "gba";
