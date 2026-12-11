@@ -260,3 +260,4 @@ html.playing body{background:linear-gradient(180deg,#efe7d6,#ddd2bb)}
 .managesum::-webkit-details-marker{display:none}
 .managesum::after{content:"+";font-size:18px}
 .manage[open]>.managesum::after{content:"\2212"}
+.regver{margin-top:6px}

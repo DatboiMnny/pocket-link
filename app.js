@@ -7,7 +7,7 @@ const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const BUTTONS = ["a", "b", "select", "start", "right", "left", "up", "down", "r", "l"];
 const GAMES = "/data/games/", SAVES = "/data/saves/", LINKDIR = "/data/link/";
-const VERSION = "2026.12.11-7";
+const VERSION = "2026.12.11-8";
 const PEER_PREFIX = "pocketlink-";
 // Optional self-hosted PeerJS server: ?peerserver=host:port (used for testing). Default is the free PeerJS cloud.
 const PEER_OPTS = (() => {
@@ -190,17 +190,26 @@ function renderRegions(games) {
     any = true;
     const g = regionPick(r, list), hasSave = exists(SAVES + base(g) + ".sav");
     tile.innerHTML = `<div class="rname">${r.id}</div><p class="hint">${r.blurb}</p>
-      <button class="btn primary wide big">${hasSave ? "Continue" : "New adventure"}</button>
-      <label class="ver">Version<select></select></label>`;
-    const sel = tile.querySelector("select");
-    for (const x of list) { const o = document.createElement("option"); o.value = x; o.textContent = identify(x).name + (exists(SAVES + base(x) + ".sav") ? " (has save)" : ""); sel.append(o); }
-    sel.value = g;
-    tile.querySelector(".ver").hidden = list.length < 2;
-    sel.onchange = () => { try { localStorage.setItem("pl-ver-" + r.id, sel.value); } catch {} renderRegions(ls(GAMES)); };
-    tile.querySelector(".btn").onclick = () => startSingle(sel.value);
+      <button class="btn primary wide big">${hasSave ? "Continue in " + r.id : "Start in " + r.id}</button>`;
+    tile.querySelector(".btn").onclick = () => startSingle(g);
     box.append(tile);
   }
   $("#startSub").textContent = any ? "Pick a region" : "Add your games first";
+  // which copy each region runs on (only matters if you added more than one)
+  const rv = $("#regionVersions");
+  rv.innerHTML = "";
+  for (const r of REGIONS) {
+    const list = regionGames(r, games);
+    if (list.length < 2) continue;
+    const lab = document.createElement("label");
+    lab.textContent = r.id + " runs on";
+    const sel = document.createElement("select");
+    for (const x of list) { const o = document.createElement("option"); o.value = x; o.textContent = identify(x).name + (exists(SAVES + base(x) + ".sav") ? " (has save)" : ""); sel.append(o); }
+    sel.value = regionPick(r, list);
+    sel.onchange = () => { try { localStorage.setItem("pl-ver-" + r.id, sel.value); } catch {} renderRegions(ls(GAMES)); };
+    lab.append(sel);
+    rv.append(lab);
+  }
 }
 $("#startBtn").onclick = () => {
   if (!M) return toast("Still starting up. Try again in a moment.");
@@ -537,12 +546,12 @@ async function startSingle(g) {
   attachMainScreen();
   const rp = await romPath(g);
   if (!M.loadGame(rp, SAVES + base(g) + ".sav")) { toast("Couldn't start that game"); detachMainScreen(); return; }
-  mode = "single"; session = { title: pretty(g) };
+  mode = "single"; session = { title: identify(g)?.region || pretty(g) };
   try { localStorage.setItem("pl-last", g); } catch {}
   audioKicked = false; kickAudio();
   M.setVolume(muted ? 0 : 1);
   setFF(1);
-  $("#playTitle").textContent = pretty(g);
+  $("#playTitle").textContent = session.title;
   $("#turnSwitch").hidden = true;
   show("play");
   startAutosync();

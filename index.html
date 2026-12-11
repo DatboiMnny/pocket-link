@@ -11,7 +11,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="style.css?v=2026.12.11-7">
+<link rel="stylesheet" href="style.css?v=2026.12.11-8">
 <!-- GitHub Pages can't send the headers the emulator's threads need; this service worker adds them. -->
 <script src="coi-serviceworker.js"></script>
 </head>
@@ -64,6 +64,7 @@
       <p class="hint">Tap <b>Start</b> on a game to play it. Each game keeps its own save. Add more with <b>Add game</b> (.gba or .zip); files stay on this phone.</p>
       <ul id="gameList" class="list"></ul>
       <label class="switch"><input type="checkbox" id="mixToggle"><span class="track"></span><span class="txt"><b>Mixed regions</b><small>One Kanto, one Hoenn. FireRed and LeafGreen each get both versions' wild Pokémon, and Ruby, Sapphire and Emerald each get all three versions'. Your game file and saves aren't changed.</small></span></label>
+      <div id="regionVersions" class="regver"></div>
       <input type="file" id="romInput" hidden><!-- no accept filter: iOS greys out .gba files when one is set -->
     </div>
 
@@ -231,6 +232,6 @@
 
   <div id="toast" class="toast" hidden></div>
 </div>
-<script type="module" src="app.js?v=2026.12.11-7"></script>
+<script type="module" src="app.js?v=2026.12.11-8"></script>
 </body>
 </html>
