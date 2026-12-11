@@ -47,10 +47,10 @@
 
     <div class="glass card">
       <div class="card-head"><h2>Your games</h2><button class="btn primary" id="addGameBtn">Add game</button></div>
-      <p class="hint">Pick a game file (.gba) from this phone. It stays on this device and is never uploaded.</p>
+      <p class="hint">Pick a game file (.gba or a .zip with one inside) from this phone. It stays on this device and is never uploaded.</p>
       <ul id="gameList" class="list"></ul>
       <label class="switch"><input type="checkbox" id="mixToggle"><span class="track"></span><span class="txt"><b>Mixed regions</b><small>One Kanto, one Hoenn. FireRed and LeafGreen each get both versions' wild Pokémon, and Ruby, Sapphire and Emerald each get all three versions'. Your game file and saves aren't changed.</small></span></label>
-      <input type="file" id="romInput" accept=".gba,.gb,.gbc,.zip,.7z,application/octet-stream" hidden>
+      <input type="file" id="romInput" hidden><!-- no accept filter: iOS greys out .gba files when one is set -->
     </div>
 
     <div class="glass card">
@@ -65,7 +65,7 @@
     <div class="glass card">
       <div class="card-head"><h2>Save files</h2><button class="btn" id="importSaveBtn">Import .sav</button></div>
       <ul id="saveList" class="list small"></ul>
-      <input type="file" id="saveInput" accept=".sav,.srm,application/octet-stream" hidden>
+      <input type="file" id="saveInput" hidden>
     </div>
 
     <p class="foot">Runs on <a href="https://mgba.io" target="_blank" rel="noopener">mGBA</a> (MPL-2.0). No games are included. Only play games you own.</p>

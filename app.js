@@ -74,6 +74,8 @@ async function boot() {
     M.toggleInput(false); // we drive input ourselves (keyboard + touch), so text boxes keep working
     M.addCoreCallbacks({ saveDataUpdatedCallback: () => sync() });
     msg.hidden = true;
+    // ask the browser not to clear games/saves when space is low (Safari can otherwise evict unused sites)
+    navigator.storage?.persist?.().catch(() => {});
   } catch (e) {
     console.error(e);
     msg.classList.add("err");
@@ -226,14 +228,46 @@ function fillSaveSelect(sel, saves, id) {
   if (id === "#l1Game") fillSaveSelect($("#l2Save"), saves, "#l2Save");
 }));
 
+// Pull the game out of a .zip (stored or deflate) using the browser's own decompressor.
+async function unzipGame(bytes) {
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let eocd = -1;
+  for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 65557); i--) if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  if (eocd < 0) throw new Error("not a zip");
+  let p = dv.getUint32(eocd + 16, true);
+  const count = dv.getUint16(eocd + 10, true);
+  for (let n = 0; n < count; n++) {
+    if (dv.getUint32(p, true) !== 0x02014b50) break;
+    const method = dv.getUint16(p + 10, true), csize = dv.getUint32(p + 20, true);
+    const nlen = dv.getUint16(p + 28, true), xlen = dv.getUint16(p + 30, true), clen = dv.getUint16(p + 32, true);
+    const local = dv.getUint32(p + 42, true);
+    const name = new TextDecoder().decode(bytes.subarray(p + 46, p + 46 + nlen));
+    p += 46 + nlen + xlen + clen;
+    if (!/\.(gba|gbc|gb)$/i.test(name) || name.startsWith("__MACOSX")) continue;
+    const start = local + 30 + dv.getUint16(local + 26, true) + dv.getUint16(local + 28, true);
+    const data = bytes.subarray(start, start + csize);
+    if (method === 0) return { name: name.split("/").pop(), bytes: new Uint8Array(data) };
+    if (method !== 8 || typeof DecompressionStream === "undefined") throw new Error("unsupported zip");
+    const out = await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer();
+    return { name: name.split("/").pop(), bytes: new Uint8Array(out) };
+  }
+  throw new Error("no game in zip");
+}
+
 $("#addGameBtn").onclick = () => $("#romInput").click();
 $("#romInput").onchange = async (e) => {
   const f = e.target.files[0]; e.target.value = "";
   if (!f || !M) return;
-  if (!/\.(gba|gbc|gb|zip|7z)$/i.test(f.name)) return toast("That doesn't look like a game file (.gba)");
-  idCache.delete(safeName(f.name)); mixedReady.delete(safeName(f.name));
-  M.FS.writeFile(GAMES + safeName(f.name), await readFile(f));
-  await sync(true); refreshLists(); toast("Added " + pretty(f.name));
+  if (!/\.(gba|gbc|gb|zip)$/i.test(f.name)) return toast("That doesn't look like a game file (.gba or .zip)");
+  let name = f.name, bytes = await readFile(f);
+  if (/\.zip$/i.test(name)) {
+    try { ({ name, bytes } = await unzipGame(bytes)); }
+    catch (err) { console.warn(err); return toast("Couldn't find a .gba game inside that zip. Try unzipping it first.", 3500); }
+  }
+  name = safeName(name);
+  idCache.delete(name); mixedReady.delete(name);
+  M.FS.writeFile(GAMES + name, bytes);
+  await sync(true); refreshLists(); toast("Added " + pretty(name));
 };
 $("#importSaveBtn").onclick = () => $("#saveInput").click();
 $("#saveInput").onchange = async (e) => {
@@ -285,7 +319,14 @@ function press(btn, down, player) {
 function releaseAll(player) { BUTTONS.forEach((b) => press(b, false, player)); }
 
 let audioKicked = false;
-function kickAudio() { if (!audioKicked && M && mode && mode !== "guest") { audioKicked = true; try { M.resumeAudio(); } catch {} } }
+function kickAudio() {
+  if (!M || !mode || mode === "guest") return;
+  if (!audioKicked) { audioKicked = true; try { M.resumeAudio(); } catch {} }
+  resumeCtx();
+}
+// iOS only lets audio start (or restart after the app was in the background) from a tap, so retry on every tap.
+function resumeCtx() { const ctx = M?.SDL2?.audioContext; if (ctx && ctx.state !== "running" && !muted) ctx.resume().catch(() => {}); }
+for (const ev of ["pointerup", "touchend", "click", "keydown"]) addEventListener(ev, () => { if (mode && mode !== "guest") resumeCtx(); }, true);
 
 // Build an on-screen gamepad. `player` is which linked GBA it drives (or null for the active one).
 function buildPad(el, player) {
@@ -473,7 +514,7 @@ function openSheet() {
   for (let s = 1; s <= 4; s++) {
     const d = document.createElement("div"); d.className = "slot";
     d.innerHTML = `Slot ${s}<button class="btn">Save</button><button class="btn">Load</button>`;
-    d.children[0].onclick = () => { if (M.saveState(s)) { sync(); toast(`Saved to slot ${s}`); } else toast("Couldn't save state"); };
+    d.children[0].onclick = () => { if (M.saveState(s)) { sync(true); toast(`Saved to slot ${s}`); } else toast("Couldn't save state"); };
     d.children[1].onclick = () => { if (M.loadState(s)) { $("#sheet").hidden = true; toast(`Loaded slot ${s}`); } else toast(`Slot ${s} is empty`); };
     slots.append(d);
   }
