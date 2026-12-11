@@ -1,0 +1,599 @@
+// Pocket Link: a GBA player with link cable support, built on mGBA's WebAssembly core.
+// Game files are chosen by the user and stay in this browser's storage (IndexedDB). Nothing is uploaded.
+import mGBA from "./vendor/mgba/mgba.wrapper.js";
+
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => [...document.querySelectorAll(s)];
+const BUTTONS = ["a", "b", "select", "start", "right", "left", "up", "down", "r", "l"];
+const GAMES = "/data/games/", SAVES = "/data/saves/", LINKDIR = "/data/link/";
+const PEER_PREFIX = "pocketlink-";
+// Optional self-hosted PeerJS server: ?peerserver=host:port (used for testing). Default is the free PeerJS cloud.
+const PEER_OPTS = (() => {
+  const v = new URLSearchParams(location.search).get("peerserver");
+  if (!v) return {};
+  const [host, port] = v.split(":");
+  return { host, port: +port || 443, path: "/", secure: location.protocol === "https:" && host !== "localhost" };
+})();
+
+let M = null;          // the mGBA module
+let mode = null;       // null | 'single' | 'turns' | 'split' | 'host' | 'guest'
+let ff = 1;
+let muted = false;
+let session = null;    // current play session details
+
+// ---------- helpers ----------
+function toast(msg, ms = 2200) {
+  const t = $("#toast");
+  t.textContent = msg; t.hidden = false;
+  clearTimeout(toast._t); toast._t = setTimeout(() => (t.hidden = true), ms);
+}
+function show(id) {
+  $$(".view").forEach((v) => v.classList.toggle("active", v.id === id));
+  window.scrollTo(0, 0);
+}
+const ls = (dir) => { try { return M.FS.readdir(dir).filter((f) => f !== "." && f !== ".."); } catch { return []; } };
+const exists = (p) => M.FS.analyzePath(p).exists;
+const base = (name) => name.replace(/\.[^.]+$/, "");
+const pretty = (name) => base(name).replace(/[_]+/g, " ");
+let syncTimer = null;
+function sync(now) {
+  clearTimeout(syncTimer);
+  const run = () => M && M.FSSync().catch((e) => console.warn(e));
+  if (now) return run();
+  syncTimer = setTimeout(run, 600);
+}
+function download(bytes, name) {
+  const url = URL.createObjectURL(new Blob([bytes], { type: "application/octet-stream" }));
+  const a = document.createElement("a");
+  a.href = url; a.download = name; document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+function readFile(file) {
+  return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(new Uint8Array(r.result)); r.onerror = rej; r.readAsArrayBuffer(file); });
+}
+function safeName(n) { return n.replace(/[\/\\:*?"<>|]+/g, "_").trim() || "game"; }
+function vibrate() { if (navigator.vibrate) try { navigator.vibrate(8); } catch {} }
+
+// ---------- boot ----------
+async function boot() {
+  const msg = $("#bootMsg");
+  if (!window.crossOriginIsolated) {
+    // coi-serviceworker reloads the page once to turn isolation on; if we're still not isolated, say so.
+    msg.textContent = "Getting ready… if this stays, reload the page once.";
+    if (!sessionStorage.getItem("coiTried")) { sessionStorage.setItem("coiTried", "1"); }
+  }
+  try {
+    M = await mGBA({ canvas: $("#screen") });
+    await M.FSInit();
+    try { M.FS.mkdir(LINKDIR.slice(0, -1)); } catch {}
+    M.toggleInput(false); // we drive input ourselves (keyboard + touch), so text boxes keep working
+    M.addCoreCallbacks({ saveDataUpdatedCallback: () => sync() });
+    msg.hidden = true;
+  } catch (e) {
+    console.error(e);
+    msg.classList.add("err");
+    msg.textContent = window.crossOriginIsolated
+      ? "The emulator couldn't start on this browser: " + e.message
+      : "This page needs one reload to finish setting up. Pull down to refresh, or tap here.";
+    msg.onclick = () => location.reload();
+    return;
+  }
+  refreshLists();
+  window.__pl = { M, get mode() { return mode; }, startLocalLink, startSingle, quit }; // handy for debugging
+}
+
+// ---------- library ----------
+function refreshLists() {
+  if (!M) return;
+  const games = ls(GAMES).sort();
+  const gl = $("#gameList");
+  gl.innerHTML = "";
+  if (!games.length) gl.innerHTML = '<li class="empty">No games yet. Tap “Add game”.</li>';
+  for (const g of games) {
+    const li = document.createElement("li");
+    li.innerHTML = `<span class="name"></span><button class="btn small primary">Play</button><button class="btn small" title="More">⋯</button>`;
+    li.querySelector(".name").textContent = pretty(g);
+    li.children[1].onclick = () => startSingle(g);
+    li.children[2].onclick = () => gameMenu(g);
+    gl.append(li);
+  }
+  const saves = ls(SAVES).filter((s) => /\.(sav|srm)$/i.test(s)).sort();
+  const sl = $("#saveList");
+  sl.innerHTML = "";
+  if (!saves.length) sl.innerHTML = '<li class="empty">Saves appear here after you save in a game.</li>';
+  for (const s of saves) {
+    const li = document.createElement("li");
+    li.innerHTML = `<span class="name"></span><button class="btn small">Export</button><button class="btn small danger">Delete</button>`;
+    li.querySelector(".name").textContent = s;
+    li.children[1].onclick = () => download(M.FS.readFile(SAVES + s), s);
+    li.children[2].onclick = () => {
+      if (!confirm(`Delete the save “${s}”? Export it first if you might want it back.`)) return;
+      M.FS.unlink(SAVES + s); sync(true); refreshLists();
+    };
+    sl.append(li);
+  }
+  fillGameSelects(games, saves);
+}
+
+function fillGameSelects(games, saves) {
+  const opt = (v, t) => { const o = document.createElement("option"); o.value = v; o.textContent = t; return o; };
+  for (const id of ["#l1Game", "#l2Game", "#h1Game", "#h2Game"]) {
+    const sel = $(id), prev = sel.value;
+    sel.innerHTML = "";
+    games.forEach((g) => sel.append(opt(g, pretty(g))));
+    if (games.includes(prev)) sel.value = prev;
+  }
+  // Player 2 defaults to the second game if there is one (e.g. FireRed + LeafGreen)
+  if (games.length > 1 && $("#l2Game").value === $("#l1Game").value) $("#l2Game").selectedIndex = 1;
+  if (games.length > 1 && $("#h2Game").value === $("#h1Game").value) $("#h2Game").selectedIndex = 1;
+  for (const id of ["#l1Save", "#l2Save", "#h1Save"]) fillSaveSelect($(id), saves, id);
+  const js = $("#joinSave"), prev = js.value;
+  js.innerHTML = "";
+  js.append(opt("", "Start a fresh save"));
+  saves.forEach((s) => js.append(opt(s, s)));
+  if (saves.includes(prev)) js.value = prev; else if (saves.length) js.selectedIndex = 1;
+}
+
+function fillSaveSelect(sel, saves, id) {
+  const gameSel = { "#l1Save": "#l1Game", "#l2Save": "#l2Game", "#h1Save": "#h1Game" }[id];
+  const game = $(gameSel).value;
+  const prev = sel.value;
+  sel.innerHTML = "";
+  const add = (v, t) => { const o = document.createElement("option"); o.value = v; o.textContent = t; sel.append(o); };
+  const main = game ? base(game) + ".sav" : "";
+  if (main) add(main, `${main}${saves.includes(main) ? "" : " (new)"}`);
+  const p2 = game ? base(game) + " (P2).sav" : "";
+  if (p2 && id === "#l2Save") add(p2, `${p2}${saves.includes(p2) ? "" : " (new)"}`);
+  saves.filter((s) => s !== main && s !== p2).forEach((s) => add(s, s));
+  if ([...sel.options].some((o) => o.value === prev)) sel.value = prev;
+  else if (id === "#l2Save" && $("#l1Game").value === game) sel.value = p2; // same game twice: P2 gets its own save
+}
+["#l1Game", "#l2Game", "#h1Game"].forEach((id) => $(id).addEventListener("change", () => {
+  const saves = ls(SAVES);
+  fillSaveSelect($(id.replace("Game", "Save")), saves, id.replace("Game", "Save"));
+  if (id === "#l1Game") fillSaveSelect($("#l2Save"), saves, "#l2Save");
+}));
+
+$("#addGameBtn").onclick = () => $("#romInput").click();
+$("#romInput").onchange = async (e) => {
+  const f = e.target.files[0]; e.target.value = "";
+  if (!f || !M) return;
+  if (!/\.(gba|gbc|gb|zip|7z)$/i.test(f.name)) return toast("That doesn't look like a game file (.gba)");
+  M.FS.writeFile(GAMES + safeName(f.name), await readFile(f));
+  await sync(true); refreshLists(); toast("Added " + pretty(f.name));
+};
+$("#importSaveBtn").onclick = () => $("#saveInput").click();
+$("#saveInput").onchange = async (e) => {
+  const f = e.target.files[0]; e.target.value = "";
+  if (!f || !M) return;
+  let name = safeName(f.name).replace(/\.srm$/i, ".sav");
+  if (!/\.sav$/i.test(name)) name += ".sav";
+  // offer to attach the save to a game so it loads automatically
+  const games = ls(GAMES);
+  if (games.length) {
+    const pick = prompt(`Use this save for which game? Type the number, or leave blank to keep the name “${name}”.\n` + games.map((g, i) => `${i + 1}. ${pretty(g)}`).join("\n"), "");
+    const n = parseInt(pick, 10);
+    if (n >= 1 && n <= games.length) name = base(games[n - 1]) + ".sav";
+  }
+  if (exists(SAVES + name)) M.FS.writeFile(SAVES + name + ".bak", M.FS.readFile(SAVES + name));
+  M.FS.writeFile(SAVES + name, await readFile(f));
+  await sync(true); refreshLists(); toast("Imported " + name);
+};
+function gameMenu(g) {
+  const choice = prompt(`${pretty(g)}\n1. Export save\n2. Delete game from this device\n(type 1 or 2)`, "");
+  if (choice === "1") {
+    const s = SAVES + base(g) + ".sav";
+    if (exists(s)) download(M.FS.readFile(s), base(g) + ".sav"); else toast("No save for this game yet");
+  } else if (choice === "2") {
+    if (!confirm(`Remove ${pretty(g)} from this device? Your save stays.`)) return;
+    M.FS.unlink(GAMES + g); sync(true); refreshLists();
+  }
+}
+
+// ---------- input ----------
+// Each linked GBA keeps its own button state, so to press a button on a given player
+// we briefly make that player active, press, and switch back. All of it happens inside
+// one JS task, before the next drawn frame.
+let activePlayer = 1;
+function setActive(p) { activePlayer = p; M.linkLocalSetActivePlayer(p); }
+function press(btn, down, player) {
+  if (!M) return;
+  if (mode === "guest") return guestSend({ t: "k", b: btn, d: down ? 1 : 0 });
+  const linked = mode === "turns" || mode === "split" || mode === "host";
+  if (linked && player && player !== activePlayer) {
+    const cur = activePlayer;
+    M.linkLocalSetActivePlayer(player);
+    down ? M.buttonPress(btn) : M.buttonUnpress(btn);
+    M.linkLocalSetActivePlayer(cur);
+  } else {
+    down ? M.buttonPress(btn) : M.buttonUnpress(btn);
+  }
+}
+function releaseAll(player) { BUTTONS.forEach((b) => press(b, false, player)); }
+
+let audioKicked = false;
+function kickAudio() { if (!audioKicked && M && mode && mode !== "guest") { audioKicked = true; try { M.resumeAudio(); } catch {} } }
+
+// Build an on-screen gamepad. `player` is which linked GBA it drives (or null for the active one).
+function buildPad(el, player) {
+  el.innerHTML = `
+    <div class="dpad"><i class="h"></i><i class="v"></i><em class="u"></em><em class="d"></em><em class="l"></em><em class="r"></em></div>
+    <div class="b L" data-b="l">L</div><div class="b R" data-b="r">R</div>
+    <div class="b B" data-b="b">B</div><div class="b A" data-b="a">A</div>
+    <div class="b SEL" data-b="select">SELECT</div><div class="b STA" data-b="start">START</div>`;
+  const held = new Map(); // pointerId -> button
+  for (const b of el.querySelectorAll(".b")) {
+    const name = b.dataset.b;
+    const down = (e) => { e.preventDefault(); kickAudio(); b.setPointerCapture?.(e.pointerId); held.set(e.pointerId, name); b.classList.add("down"); press(name, true, player); vibrate(); };
+    const up = (e) => { if (held.get(e.pointerId) !== name) return; held.delete(e.pointerId); if (![...held.values()].includes(name)) { b.classList.remove("down"); press(name, false, player); } };
+    b.addEventListener("pointerdown", down);
+    b.addEventListener("pointerup", up);
+    b.addEventListener("pointercancel", up);
+  }
+  // D-pad: one pad, direction from the touch angle, slides between directions, allows diagonals
+  const dp = el.querySelector(".dpad");
+  const ems = { up: dp.querySelector(".u"), down: dp.querySelector(".d"), left: dp.querySelector(".l"), right: dp.querySelector(".r") };
+  let cur = new Set(), pid = null;
+  const setDirs = (next) => {
+    for (const d of cur) if (!next.has(d)) { press(d, false, player); ems[d].classList.remove("on"); }
+    for (const d of next) if (!cur.has(d)) { press(d, true, player); ems[d].classList.add("on"); }
+    if (next.size && [...next].some((d) => !cur.has(d))) vibrate();
+    cur = next;
+  };
+  const dirsAt = (e) => {
+    const r = dp.getBoundingClientRect();
+    // the pad may be rotated 180° (face-to-face seat); flip the reading to match
+    let dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
+    if (el.closest(".seat.p2") && getComputedStyle(el.closest(".seat")).transform !== "none") { dx = -dx; dy = -dy; }
+    const s = new Set();
+    if (Math.hypot(dx, dy) < r.width * 0.12) return s;
+    const a = (Math.atan2(dy, dx) * 180) / Math.PI; // -180..180, 0 = right, 90 = down
+    if (a > -67.5 && a < 67.5) s.add("right");
+    if (a > 112.5 || a < -112.5) s.add("left");
+    if (a > 22.5 && a < 157.5) s.add("down");
+    if (a < -22.5 && a > -157.5) s.add("up");
+    return s;
+  };
+  dp.addEventListener("pointerdown", (e) => { e.preventDefault(); kickAudio(); pid = e.pointerId; dp.setPointerCapture?.(pid); setDirs(dirsAt(e)); });
+  dp.addEventListener("pointermove", (e) => { if (e.pointerId === pid) setDirs(dirsAt(e)); });
+  const end = (e) => { if (e.pointerId === pid) { pid = null; setDirs(new Set()); } };
+  dp.addEventListener("pointerup", end);
+  dp.addEventListener("pointercancel", end);
+  el.addEventListener("contextmenu", (e) => e.preventDefault());
+}
+buildPad($("#mainPad"), null);
+buildPad($("#pad1"), 1);
+buildPad($("#pad2"), 2);
+buildPad($("#guestPad"), null);
+
+const KEYMAP = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right", KeyX: "a", KeyZ: "b", KeyA: "l", KeyS: "r", Enter: "start", Backspace: "select", ShiftRight: "select" };
+const KEYMAP_P2 = { KeyI: "up", KeyK: "down", KeyJ: "left", KeyL: "right", KeyM: "a", KeyN: "b", KeyU: "l", KeyO: "r", KeyP: "start", BracketLeft: "select" };
+function onKey(e, down) {
+  if (!mode || e.target.matches("input,select,textarea") || !$("#sheet").hidden) return;
+  let btn = KEYMAP[e.code], player = mode === "split" || mode === "host" ? 1 : null;
+  if (!btn && mode === "split") { btn = KEYMAP_P2[e.code]; player = 2; }
+  if (!btn) return;
+  e.preventDefault();
+  if (e.repeat) return;
+  kickAudio();
+  press(btn, down, player);
+}
+addEventListener("keydown", (e) => onKey(e, true));
+addEventListener("keyup", (e) => onKey(e, false));
+
+// ---------- two-screen capture ----------
+// The core draws one linked GBA at a time onto #screen. For two screens we alternate the
+// active player every frame and copy each frame to that player's own canvas.
+let dual = null;
+function startDual(targets, pattern) {
+  stopDual();
+  const gl = $("#screen");
+  const ctxs = { 1: targets[1]?.getContext("2d"), 2: targets[2]?.getContext("2d") };
+  for (const c of Object.values(ctxs)) if (c) c.imageSmoothingEnabled = false;
+  let i = 0, shown = activePlayer;
+  dual = { raf: 0, frames: { 1: 0, 2: 0 } };
+  const tick = () => {
+    if (!dual) return;
+    // The canvas now holds the frame drawn for the player we set last time.
+    const c = ctxs[shown];
+    if (c) { c.drawImage(gl, 0, 0, c.canvas.width, c.canvas.height); dual.frames[shown]++; }
+    shown = pattern[i++ % pattern.length];
+    setActive(shown);
+    dual.raf = requestAnimationFrame(tick);
+  };
+  dual.raf = requestAnimationFrame(tick);
+}
+function stopDual() { if (dual) { cancelAnimationFrame(dual.raf); dual = null; } }
+
+// The WebGL canvas must keep its last frame so we can copy it at any time.
+(function preserveDrawingBuffer() {
+  const c = $("#screen");
+  const orig = c.getContext.bind(c);
+  c.getContext = (type, attrs = {}) => orig(type, { ...attrs, preserveDrawingBuffer: true });
+})();
+
+// ---------- sessions ----------
+function attachMainScreen() { $("#mainBezel").append($("#screen")); }
+function detachMainScreen() { $("#app").append($("#screen")); }
+
+async function startSingle(g) {
+  await quit(true);
+  attachMainScreen();
+  if (!M.loadGame(GAMES + g)) { toast("Couldn't start that game"); detachMainScreen(); return; }
+  mode = "single"; session = { title: pretty(g) };
+  audioKicked = false; kickAudio();
+  M.setVolume(muted ? 0 : 1);
+  setFF(1);
+  $("#playTitle").textContent = pretty(g);
+  $("#turnSwitch").hidden = true;
+  show("play");
+  startAutosync();
+}
+
+async function startLocalLink({ p1Game, p1Save, p2Game, p2Save, layout }) {
+  if (p1Save === p2Save && p1Game === p2Game) { toast("Pick a different save for each player"); return false; }
+  if (p1Save === p2Save) { toast("Each player needs a different save file"); return false; }
+  await quit(true);
+  attachMainScreen();
+  const ok = M.linkLocalStartSession({
+    player1: { romPath: GAMES + p1Game, savePath: SAVES + p1Save },
+    player2: { romPath: GAMES + p2Game, savePath: p2Save.startsWith("/") ? p2Save : SAVES + p2Save },
+  });
+  if (!ok) { toast("Couldn't connect the link cable"); detachMainScreen(); return false; }
+  activePlayer = 1;
+  audioKicked = false; kickAudio();
+  M.setVolume(muted ? 0 : 1);
+  setFF(1);
+  session = { title: `${pretty(p1Game)} ⇄ ${pretty(p2Game)}` };
+  if (layout === "split") {
+    mode = "split";
+    detachMainScreen();
+    startDual({ 1: $("#cv1"), 2: $("#cv2") }, [1, 2]);
+    show("split");
+  } else {
+    mode = "turns";
+    $("#playTitle").textContent = session.title;
+    $("#turnSwitch").hidden = false;
+    setTurn(1);
+    show("play");
+  }
+  startAutosync();
+  return true;
+}
+function setTurn(p) {
+  releaseAll(activePlayer);
+  setActive(p);
+  $$("#turnSwitch button").forEach((b) => b.classList.toggle("on", +b.dataset.p === p));
+}
+$$("#turnSwitch button").forEach((b) => (b.onclick = () => setTurn(+b.dataset.p)));
+
+let autosync = 0;
+function startAutosync() { clearInterval(autosync); autosync = setInterval(() => sync(), 15000); }
+
+async function quit(silent) {
+  stopDual();
+  clearInterval(autosync);
+  if (M && mode && mode !== "guest") {
+    try { M.linkLocalGetStatus().running ? M.linkLocalStopSession() : M.quitGame(); } catch (e) { console.warn(e); }
+    await sync(true);
+  }
+  mode = null; session = null;
+  detachMainScreen();
+  $("#sheet").hidden = true;
+  if (!silent) { show("home"); refreshLists(); }
+}
+
+function setFF(x) { ff = x; if (M && mode && mode !== "guest") M.setFastForwardMultiplier(x); $("#ffBtn").textContent = x + "×"; }
+$("#ffBtn").onclick = () => setFF(ff === 1 ? 2 : ff === 2 ? 4 : 1);
+
+// ---------- menu sheet ----------
+function openSheet() {
+  const linked = mode !== "single";
+  $("#stateBlock").hidden = linked;
+  $("#sheetTitle").textContent = session?.title || "Menu";
+  $("#muteBtn").textContent = muted ? "Sound off" : "Sound on";
+  $("#sheetHint").textContent = linked
+    ? "Each player's in-game save is kept on this device. Save in each game before you disconnect."
+    : "Your in-game save is kept on this device automatically. Use the game's own Save before quitting.";
+  const slots = $("#slots"); slots.innerHTML = "";
+  for (let s = 1; s <= 4; s++) {
+    const d = document.createElement("div"); d.className = "slot";
+    d.innerHTML = `Slot ${s}<button class="btn">Save</button><button class="btn">Load</button>`;
+    d.children[0].onclick = () => { if (M.saveState(s)) { sync(); toast(`Saved to slot ${s}`); } else toast("Couldn't save state"); };
+    d.children[1].onclick = () => { if (M.loadState(s)) { $("#sheet").hidden = true; toast(`Loaded slot ${s}`); } else toast(`Slot ${s} is empty`); };
+    slots.append(d);
+  }
+  $("#sheet").hidden = false;
+}
+$("#menuBtn").onclick = openSheet;
+$("#splitMenuBtn").onclick = openSheet;
+$("#sheetClose").onclick = () => ($("#sheet").hidden = true);
+$("#sheet").addEventListener("click", (e) => { if (e.target.id === "sheet") $("#sheet").hidden = true; });
+$("#muteBtn").onclick = () => { muted = !muted; M.setVolume(muted ? 0 : 1); $("#muteBtn").textContent = muted ? "Sound off" : "Sound on"; };
+$("#exportSaveBtn").onclick = async () => {
+  await sync(true);
+  const name = M.saveName;
+  if (name && exists(name)) download(M.FS.readFile(name), name.split("/").pop());
+  else toast("No in-game save yet");
+};
+$("#quitBtn").onclick = async () => {
+  if (mode === "host") { await hostEnd(); return; }
+  await quit();
+};
+
+// ---------- local link setup ----------
+$("#linkLocalBtn").onclick = () => {
+  if (!ls(GAMES).length) return toast("Add a game first");
+  refreshLists(); show("linkSetup");
+};
+let linkLayout = "turns";
+$$("#linkLayout button").forEach((b) => (b.onclick = () => { linkLayout = b.dataset.v; $$("#linkLayout button").forEach((x) => x.classList.toggle("on", x === b)); }));
+$("#linkStartBtn").onclick = () => startLocalLink({
+  p1Game: $("#l1Game").value, p1Save: $("#l1Save").value,
+  p2Game: $("#l2Game").value, p2Save: $("#l2Save").value, layout: linkLayout,
+});
+$$("[data-back]").forEach((b) => (b.onclick = () => { netClose(); show("home"); }));
+
+// ---------- online link (PeerJS / WebRTC) ----------
+// The host's phone runs both linked GBAs. The friend's screen is streamed to them as video,
+// and their button presses come back over a data channel. Only the host needs the game file.
+let peer = null, conn = null, call = null, peerLib = null;
+async function loadPeer() {
+  if (peerLib) return peerLib;
+  await new Promise((res, rej) => { const s = document.createElement("script"); s.src = "vendor/peerjs.min.js"; s.onload = res; s.onerror = rej; document.head.append(s); });
+  return (peerLib = window.Peer);
+}
+function netClose() {
+  try { call?.close(); } catch {} try { conn?.close(); } catch {} try { peer?.destroy(); } catch {}
+  peer = conn = call = null;
+}
+function makeCode() {
+  const A = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  return Array.from(crypto.getRandomValues(new Uint8Array(6)), (n) => A[n % A.length]).join("");
+}
+
+$("#linkOnlineBtn").onclick = () => { refreshLists(); show("online"); };
+$$("#onlineTabs button").forEach((b) => (b.onclick = () => {
+  $$("#onlineTabs button").forEach((x) => x.classList.toggle("on", x === b));
+  $("#hostPane").hidden = b.dataset.v !== "host";
+  $("#joinPane").hidden = b.dataset.v !== "join";
+}));
+
+// ----- host -----
+let hostState = null;
+$("#hostCreateBtn").onclick = async () => {
+  if (!ls(GAMES).length) return toast("Add a game first");
+  netClose();
+  const Peer = await loadPeer().catch(() => null);
+  if (!Peer) return toast("Couldn't load the online link library");
+  const code = makeCode();
+  hostState = { code, guestSave: null, guestSaveName: null, started: false };
+  $("#hostRoom").hidden = false;
+  $("#hostCode").textContent = code;
+  $("#hostStatus").textContent = "Opening room…";
+  $("#hostStartBtn").disabled = true;
+  peer = new Peer(PEER_PREFIX + code, { debug: 1, ...PEER_OPTS });
+  peer.on("open", () => ($("#hostStatus").textContent = "Waiting for your friend…"));
+  peer.on("error", (e) => { $("#hostStatus").textContent = "Connection problem: " + (e.type || e.message); });
+  peer.on("connection", (c) => {
+    if (conn && conn.open) { c.on("open", () => { c.send({ t: "status", text: "Room is full" }); setTimeout(() => c.close(), 300); }); return; }
+    conn = c;
+    c.on("data", hostOnData);
+    c.on("open", () => { $("#hostStatus").textContent = "Friend connected."; $("#hostStartBtn").disabled = false; c.send({ t: "status", text: "Connected. Waiting for the host to start…" }); });
+    c.on("close", () => { if (mode === "host") { toast("Your friend left"); releaseAll(2); } else $("#hostStatus").textContent = "Your friend left. Waiting…"; $("#hostStartBtn").disabled = true; });
+  });
+};
+function hostOnData(m) {
+  if (!m || typeof m !== "object") return;
+  if (m.t === "k" && mode === "host" && BUTTONS.includes(m.b)) press(m.b, !!m.d, 2);
+  else if (m.t === "hello") {
+    if (m.save && m.save.bytes) {
+      hostState.guestSave = new Uint8Array(m.save.bytes);
+      hostState.guestSaveName = m.save.name;
+      $("#hostStatus").textContent = `Friend connected with their save (${m.save.name}).`;
+    } else $("#hostStatus").textContent = "Friend connected (fresh save).";
+  } else if (m.t === "getSave") hostSendSave();
+}
+async function hostSendSave() {
+  if (!conn?.open) return;
+  await sync(true);
+  const p = LINKDIR + "guest.sav";
+  if (exists(p)) conn.send({ t: "save", name: hostState?.guestSaveName || (hostState?.p2Game ? base(hostState.p2Game) + ".sav" : "linked.sav"), bytes: M.FS.readFile(p) });
+  else conn.send({ t: "status", text: "No save yet. Save in the game first." });
+}
+$("#hostStartBtn").onclick = async () => {
+  if (!conn?.open) return;
+  const p1Game = $("#h1Game").value, p1Save = $("#h1Save").value, p2Game = $("#h2Game").value;
+  const gp = LINKDIR + "guest.sav";
+  try { M.FS.unlink(gp); } catch {}
+  if (hostState.guestSave) M.FS.writeFile(gp, hostState.guestSave);
+  await quit(true);
+  attachMainScreen();
+  const ok = M.linkLocalStartSession({
+    player1: { romPath: GAMES + p1Game, savePath: SAVES + p1Save },
+    player2: { romPath: GAMES + p2Game, savePath: gp },
+  });
+  if (!ok) { detachMainScreen(); return toast("Couldn't start the link"); }
+  mode = "host"; activePlayer = 1;
+  audioKicked = false; kickAudio();
+  M.setVolume(muted ? 0 : 1); setFF(1);
+  session = { title: `Online: ${pretty(p1Game)} ⇄ ${pretty(p2Game)}` };
+  // Show only the host's screen; P2's frames go to a hidden canvas that is streamed.
+  const view = document.createElement("canvas"); view.width = 240; view.height = 160; view.id = "hostView";
+  const p2c = document.createElement("canvas"); p2c.width = 480; p2c.height = 320; // 2x so video compression stays crisp
+  hostState.p2Game = p2Game;
+  detachMainScreen();
+  $("#mainBezel").append(view);
+  startDual({ 1: view, 2: p2c }, [1, 2]);
+  hostState.stream = p2c.captureStream(30);
+  call = peer.call(conn.peer, hostState.stream);
+  conn.send({ t: "started", title: pretty(p2Game) });
+  $("#playTitle").textContent = "Online link · friend connected";
+  $("#turnSwitch").hidden = true;
+  show("play");
+  startAutosync();
+};
+async function hostEnd() {
+  await sync(true);
+  await hostSendSave().catch(() => {});
+  try { conn?.send({ t: "ended" }); } catch {}
+  $("#hostView")?.remove();
+  setTimeout(netClose, 800);
+  await quit();
+}
+
+// ----- guest -----
+let guestState = null;
+function guestSend(m) { if (conn?.open) conn.send(m); }
+$("#joinBtn").onclick = async () => {
+  const code = $("#joinCode").value.trim().toUpperCase();
+  if (code.length !== 6) return toast("Enter the 6-character code");
+  netClose();
+  const Peer = await loadPeer().catch(() => null);
+  if (!Peer) return toast("Couldn't load the online link library");
+  const saveName = $("#joinSave").value;
+  guestState = { saveName: saveName || null };
+  $("#joinStatus").textContent = "Connecting…";
+  peer = new Peer(undefined, { debug: 1, ...PEER_OPTS });
+  peer.on("error", (e) => { $("#joinStatus").textContent = e.type === "peer-unavailable" ? "No room with that code." : "Connection problem: " + (e.type || e.message); $("#guestStatus").textContent = "Connection problem"; });
+  peer.on("open", () => {
+    conn = peer.connect(PEER_PREFIX + code, { reliable: true });
+    conn.on("open", () => {
+      $("#joinStatus").textContent = "Connected. Waiting for the host to start…";
+      const save = saveName && exists(SAVES + saveName) ? { name: saveName, bytes: M.FS.readFile(SAVES + saveName) } : null;
+      conn.send({ t: "hello", save });
+    });
+    conn.on("data", guestOnData);
+    conn.on("close", () => { $("#guestStatus").textContent = "Host disconnected"; $("#joinStatus").textContent = "Disconnected."; });
+  });
+  peer.on("call", (c) => {
+    call = c;
+    c.answer();
+    c.on("stream", (s) => { const v = $("#guestVideo"); v.srcObject = s; v.play().catch(() => {}); });
+  });
+};
+function guestOnData(m) {
+  if (!m || typeof m !== "object") return;
+  if (m.t === "status") { $("#joinStatus").textContent = m.text; $("#guestStatus").textContent = m.text; }
+  else if (m.t === "started") { mode = "guest"; $("#guestStatus").textContent = "Playing " + (m.title || "") + " (Player 2)"; show("guest"); }
+  else if (m.t === "save" && m.bytes) {
+    const name = guestState?.saveName || safeName(m.name || "linked.sav");
+    const p = SAVES + name;
+    if (exists(p)) M.FS.writeFile(p + ".bak", M.FS.readFile(p));
+    M.FS.writeFile(p, new Uint8Array(m.bytes));
+    sync(true); refreshLists();
+    toast("Saved to your phone as " + name, 3500);
+  } else if (m.t === "ended") { $("#guestStatus").textContent = "Host ended the session"; toast("Host ended the session. Your save was sent back.", 3500); }
+}
+$("#guestSaveBtn").onclick = () => { guestSend({ t: "getSave" }); toast("Asking the host for your save…"); };
+$("#guestLeaveBtn").onclick = () => {
+  if (!confirm("Leave the session? Tap “Save to my phone” first if you want to keep your progress.")) return;
+  BUTTONS.forEach((b) => guestSend({ t: "k", b, d: 0 }));
+  netClose(); mode = null; $("#guestVideo").srcObject = null; show("home"); refreshLists();
+};
+
+// ---------- lifecycle ----------
+document.addEventListener("visibilitychange", () => { if (document.hidden && M && mode && mode !== "guest") sync(true); });
+addEventListener("pagehide", () => { if (M && mode && mode !== "guest") sync(true); });
+
+boot();

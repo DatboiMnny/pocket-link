@@ -1,0 +1,10 @@
+# Never commit games or saves
+*.gba
+*.gb
+*.gbc
+*.zip
+*.7z
+*.sav
+*.srm
+*.ss[0-9]*
+node_modules/

@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#b65a86">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Pocket Link</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="stylesheet" href="style.css">
+<!-- GitHub Pages can't send the headers the emulator's threads need; this service worker adds them. -->
+<script src="coi-serviceworker.js"></script>
+</head>
+<body>
+<div id="app">
+
+  <!-- ===== Home / library ===== -->
+  <section id="home" class="view active">
+    <header class="top">
+      <div class="brand"><span class="logo"></span><div><h1>Pocket Link</h1><p>GBA player with link cable</p></div></div>
+    </header>
+
+    <div id="bootMsg" class="glass notice">Starting the emulator…</div>
+
+    <div class="glass card">
+      <div class="card-head"><h2>Your games</h2><button class="btn primary" id="addGameBtn">Add game</button></div>
+      <p class="hint">Pick a game file (.gba) from this phone. It stays on this device and is never uploaded.</p>
+      <ul id="gameList" class="list"></ul>
+      <input type="file" id="romInput" accept=".gba,.gb,.gbc,.zip,.7z,application/octet-stream" hidden>
+    </div>
+
+    <div class="glass card">
+      <div class="card-head"><h2>Link cable</h2></div>
+      <p class="hint">Trade and battle between two games, like plugging in a real link cable.</p>
+      <div class="grid2">
+        <button class="tile" id="linkLocalBtn"><b>On this device</b><span>Two saves, one phone. Take turns or play face to face.</span></button>
+        <button class="tile" id="linkOnlineBtn"><b>Online with a friend</b><span>Host on your phone, your friend joins with a code.</span></button>
+      </div>
+    </div>
+
+    <div class="glass card">
+      <div class="card-head"><h2>Save files</h2><button class="btn" id="importSaveBtn">Import .sav</button></div>
+      <ul id="saveList" class="list small"></ul>
+      <input type="file" id="saveInput" accept=".sav,.srm,application/octet-stream" hidden>
+    </div>
+
+    <p class="foot">Runs on <a href="https://mgba.io" target="_blank" rel="noopener">mGBA</a> (MPL-2.0). No games are included. Only play games you own.</p>
+  </section>
+
+  <!-- ===== Local link setup ===== -->
+  <section id="linkSetup" class="view">
+    <header class="top"><button class="btn icon" data-back>‹</button><h1>Link on this device</h1></header>
+    <div class="glass card">
+      <h2>Player 1</h2>
+      <label>Game<select id="l1Game"></select></label>
+      <label>Save<select id="l1Save"></select></label>
+    </div>
+    <div class="glass card">
+      <h2>Player 2</h2>
+      <label>Game<select id="l2Game"></select></label>
+      <label>Save<select id="l2Save"></select></label>
+    </div>
+    <div class="glass card">
+      <h2>Screen</h2>
+      <div class="seg" id="linkLayout">
+        <button data-v="turns" class="on">Take turns<small>One screen, swap players</small></button>
+        <button data-v="split">Two players<small>Both screens at once</small></button>
+      </div>
+      <p class="hint">Pokémon tip: both players go to the Cable Club (2F of any Pokémon Center) and talk to the attendant. Each player needs a different save.</p>
+      <button class="btn primary wide" id="linkStartBtn">Connect cable</button>
+    </div>
+  </section>
+
+  <!-- ===== Online ===== -->
+  <section id="online" class="view">
+    <header class="top"><button class="btn icon" data-back>‹</button><h1>Online link</h1></header>
+    <div class="seg" id="onlineTabs">
+      <button data-v="host" class="on">Host<small>Your phone runs both games</small></button>
+      <button data-v="join">Join<small>Enter your friend's code</small></button>
+    </div>
+
+    <div id="hostPane">
+      <div class="glass card">
+        <h2>You (Player 1)</h2>
+        <label>Game<select id="h1Game"></select></label>
+        <label>Save<select id="h1Save"></select></label>
+      </div>
+      <div class="glass card">
+        <h2>Your friend (Player 2)</h2>
+        <label>Game they'll play<select id="h2Game"></select></label>
+        <p class="hint">Your friend can send their own save when they join. If they don't, they start a fresh one.</p>
+      </div>
+      <div class="glass card">
+        <button class="btn primary wide" id="hostCreateBtn">Create room</button>
+        <div id="hostRoom" hidden>
+          <p class="hint">Send this code to your friend:</p>
+          <div class="code" id="hostCode">------</div>
+          <p class="status" id="hostStatus">Waiting for your friend…</p>
+          <button class="btn primary wide" id="hostStartBtn" disabled>Start link</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="joinPane" hidden>
+      <div class="glass card">
+        <label>Room code<input id="joinCode" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABC123"></label>
+        <label>Bring my save<select id="joinSave"></select></label>
+        <p class="hint">Your save goes to the host for this session. Tap "Save to my phone" before you leave to bring it back with your trades.</p>
+        <button class="btn primary wide" id="joinBtn">Join</button>
+        <p class="status" id="joinStatus"></p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== Play (single, turns) ===== -->
+  <section id="play" class="view play">
+    <div class="playbar">
+      <button class="btn small" id="menuBtn">Menu</button>
+      <div id="turnSwitch" class="seg mini" hidden>
+        <button data-p="1" class="on">P1</button><button data-p="2">P2</button>
+      </div>
+      <span id="playTitle" class="ptitle"></span>
+      <button class="btn small" id="ffBtn">1×</button>
+    </div>
+    <div class="screenwrap"><div class="bezel" id="mainBezel"></div></div>
+    <div class="pad" id="mainPad"></div>
+  </section>
+
+  <!-- ===== Split (two players on one device) ===== -->
+  <section id="split" class="view split">
+    <div class="seat p2"><div class="bezel" id="bez2"><canvas id="cv2" width="240" height="160"></canvas></div><div class="pad compact" id="pad2"></div></div>
+    <button class="btn small splitmenu" id="splitMenuBtn">Menu</button>
+    <div class="seat p1"><div class="bezel" id="bez1"><canvas id="cv1" width="240" height="160"></canvas></div><div class="pad compact" id="pad1"></div></div>
+  </section>
+
+  <!-- ===== Guest (online, playing on someone else's host) ===== -->
+  <section id="guest" class="view play">
+    <div class="playbar">
+      <button class="btn small" id="guestLeaveBtn">Leave</button>
+      <span id="guestStatus" class="ptitle">Connecting…</span>
+      <button class="btn small" id="guestSaveBtn">Save to my phone</button>
+    </div>
+    <div class="screenwrap"><div class="bezel"><video id="guestVideo" playsinline autoplay muted></video></div></div>
+    <div class="pad" id="guestPad"></div>
+  </section>
+
+  <!-- the emulator always draws here; in two-screen modes it is hidden and copied out -->
+  <canvas id="screen" width="240" height="160"></canvas>
+
+  <!-- ===== In-game menu ===== -->
+  <div id="sheet" class="sheet" hidden>
+    <div class="glass sheet-body">
+      <h2 id="sheetTitle">Menu</h2>
+      <div id="stateBlock">
+        <p class="hint">Save states (instant snapshots)</p>
+        <div class="slots" id="slots"></div>
+      </div>
+      <div class="row">
+        <button class="btn" id="muteBtn">Sound on</button>
+        <button class="btn" id="exportSaveBtn">Export save</button>
+      </div>
+      <p class="hint" id="sheetHint">Your in-game save is kept on this device automatically. Use the game's own Save before quitting.</p>
+      <div class="row">
+        <button class="btn" id="sheetClose">Back to game</button>
+        <button class="btn danger" id="quitBtn">Quit</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" hidden></div>
+</div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,26 @@
+# Pocket Link
+
+A phone-friendly Game Boy Advance player with link cable support, for GitHub Pages. Built on the
+[mGBA](https://mgba.io) WebAssembly core ([thenick775/mgba-wasm](https://www.npmjs.com/package/@thenick775/mgba-wasm), MPL-2.0).
+
+**No games are included.** You add your own game file from your device; it is stored only in your
+browser (IndexedDB) and never uploaded.
+
+## Features
+- Play GBA (and GB/GBC) games with touch controls (multi-touch, sliding D-pad, diagonals) or a keyboard
+- In-game saves kept on the device automatically, plus import/export of `.sav` files
+- 4 save-state slots and fast forward (1×/2×/4×)
+- **Link cable on one device**: two linked GBAs, each with its own save. *Take turns* (one screen, swap players) or *Two players* (both screens at once, face to face in portrait, side by side in landscape)
+- **Link cable online**: the host's phone runs both linked GBAs; the friend joins with a 6-character code, sees their screen as a live video stream and sends button presses back (WebRTC via PeerJS). The friend can bring their own save and take it home with "Save to my phone"
+
+## Keyboard
+Arrows = D-pad, X = A, Z = B, A/S = L/R, Enter = Start, Backspace = Select. In two-player mode, player 2 uses IJKL, M = A, N = B, U/O = L/R, P = Start, [ = Select.
+
+## Notes
+- The emulator uses threads, which need cross-origin isolation. GitHub Pages can't send the headers, so `coi-serviceworker.js` adds them (the page reloads itself once on first visit).
+- Online link uses the free PeerJS cloud server for the handshake and its public STUN/TURN servers.
+
+## Third-party code (in `vendor/`)
+- mGBA wasm build: MPL-2.0 (`vendor/mgba/LICENSE`)
+- PeerJS 1.5.5: MIT (`vendor/LICENSE-peerjs`)
+- coi-serviceworker 0.1.7: MIT (`vendor/LICENSE-coi-serviceworker`)

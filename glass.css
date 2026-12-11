@@ -1,0 +1,35 @@
+/* Liquid metal glass tokens (shared look across Manny's apps) */
+/* ===== LIQUID METAL GLASS core (Dec 2026). Shared by Manny's apps; source of truth: Subframe project "Liquid Metal Glass". =====
+   Warm grainy sunset sky (amber, vermilion, violet) by day; deep sapphire in dark mode.
+   Thick frosted glass with a chrome rim and soft inner shine. Dark ink on glass, white on the sky. */
+:root{
+  --lm-ink:#1d1530;--lm-muted:#5d5370;--lm-line:rgba(29,21,48,.11);
+  --lm-verm:#e8452c;--lm-verm2:#c2301c;--lm-violet:#3d2f96;--lm-plum:#3a1d52;
+  --lm-glass:rgba(255,250,252,.58);
+  --lm-rim:linear-gradient(140deg,rgba(255,255,255,.98),rgba(255,255,255,.35) 22%,rgba(255,255,255,.06) 48%,rgba(255,255,255,.18) 72%,rgba(255,255,255,.85));
+  --lm-sh:0 14px 34px rgba(60,16,50,.20),inset 0 1px 1px rgba(255,255,255,.95),inset 0 14px 22px -12px rgba(255,255,255,.55),inset 0 -10px 18px -12px rgba(80,30,90,.18);
+  --lm-btn:linear-gradient(180deg,rgba(255,255,255,.80),rgba(255,255,255,.44));
+  --lm-btn-sh:inset 0 1px 1px #fff,inset 0 -3px 6px rgba(90,40,90,.10),0 0 0 1px rgba(255,255,255,.55),0 4px 12px rgba(60,16,50,.16);
+  --lm-primary:radial-gradient(120% 90% at 30% 0%,#ffb08f 0%,#f2603f 38%,#c2301c 100%);
+  --lm-primary-sh:inset 0 1px 1px rgba(255,255,255,.85),inset 0 -4px 8px rgba(120,20,10,.25),0 0 0 1px rgba(255,190,170,.6),0 8px 20px rgba(200,48,28,.32);
+  --lm-field:rgba(255,255,255,.74);
+  --lm-bar:linear-gradient(90deg,#f2a05a,#e8452c 60%,#b23a8c);
+  --lm-sky:radial-gradient(55% 40% at 12% 18%,#f2c27a 0%,transparent 70%),radial-gradient(50% 38% at 50% 10%,#5a2f86 0%,transparent 72%),radial-gradient(55% 40% at 92% 22%,#e2533e 0%,transparent 70%),radial-gradient(70% 45% at 30% 62%,#d9544f 0%,transparent 70%),radial-gradient(70% 50% at 80% 70%,#8a5bb6 0%,transparent 72%),linear-gradient(180deg,#c95a5a 0%,#b65a86 55%,#c7a1c8 100%);
+  --lm-grain:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .5 0 0 0 1.1 -.2'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+html{background:#c9677a}
+html::before{content:"";position:fixed;inset:-6%;z-index:-2;pointer-events:none;background:var(--lm-sky)}
+html::after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background-image:var(--lm-grain);background-size:220px;opacity:.5;mix-blend-mode:overlay}
+@media (prefers-color-scheme:dark){
+  :root{
+    --lm-ink:#f3f0ff;--lm-muted:#b9c2dc;--lm-line:rgba(255,255,255,.14);--lm-violet:#a9b4ff;--lm-plum:#ffe3d6;
+    --lm-glass:rgba(10,24,60,.46);
+    --lm-rim:linear-gradient(140deg,rgba(255,255,255,.75),rgba(255,255,255,.18) 22%,rgba(255,255,255,.03) 48%,rgba(255,255,255,.1) 72%,rgba(170,210,255,.6));
+    --lm-sh:0 14px 34px rgba(0,8,30,.45),inset 0 1px 1px rgba(255,255,255,.45),inset 0 14px 22px -12px rgba(255,255,255,.18),inset 0 -10px 18px -12px rgba(0,0,0,.3);
+    --lm-btn:linear-gradient(180deg,rgba(255,255,255,.22),rgba(255,255,255,.06));
+    --lm-btn-sh:inset 0 1px 1px rgba(255,255,255,.5),0 0 0 1px rgba(255,255,255,.16),0 4px 12px rgba(0,0,0,.3);
+    --lm-field:rgba(255,255,255,.10);
+    --lm-sky:radial-gradient(50% 35% at 80% 14%,#2c5fae 0%,transparent 70%),radial-gradient(60% 45% at 10% 40%,#16357a 0%,transparent 72%),radial-gradient(60% 40% at 60% 95%,#1d4a8a 0%,transparent 72%),linear-gradient(180deg,#071537 0%,#0c2a63 55%,#134a8c 100%);
+  }
+  html{background:#071537}
+}
