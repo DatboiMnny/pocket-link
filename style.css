@@ -138,7 +138,7 @@ select:focus,input:focus{outline:none;border-color:var(--orange)}
 .toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:20;padding:8px 16px;border:2px solid var(--ink);border-radius:10px;background:var(--crt);color:var(--phosphor);font:22px/1.1 var(--crtfont);max-width:90vw;text-align:center;text-shadow:0 0 6px rgba(255,181,71,.6);box-shadow:0 4px 0 var(--ink)}
 
 /* ===== play: the device ===== */
-.view.play{max-width:none;height:100dvh;padding:0;flex-direction:column}
+.view.play{max-width:none;height:calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));padding:0;flex-direction:column}
 .view.play.active{display:flex}
 html.playing body{background:linear-gradient(180deg,#efe7d6,#ddd2bb)}
 .playbar{display:flex;align-items:center;gap:8px;padding:8px 12px}
@@ -166,10 +166,10 @@ html.playing body{background:linear-gradient(180deg,#efe7d6,#ddd2bb)}
 .pad .dpad em.u{left:35%;top:4%}.pad .dpad em.d{left:35%;bottom:4%}.pad .dpad em.l{top:35%;left:4%}.pad .dpad em.r{top:35%;right:4%}
 .pad .A{width:min(19vw,78px);height:min(19vw,78px);right:6%;top:calc(50% - min(19vw,78px))}
 .pad .B{width:min(19vw,78px);height:min(19vw,78px);right:calc(6% + min(21vw,88px));top:calc(50% - min(6vw,20px))}
-.pad .L,.pad .R{top:8px;width:min(24vw,96px);height:40px;border-radius:10px;font-size:15px}
+.pad .L,.pad .R{top:8px;width:min(22vw,86px);height:40px;border-radius:10px;font-size:15px}
 .pad .L{left:6%}.pad .R{right:6%}
-.pad .SEL,.pad .STA{bottom:14px;width:78px;height:28px;border-radius:14px;font:700 10px var(--mono);letter-spacing:.1em;background:linear-gradient(180deg,#3a332d,#231e1a);color:#efe7d6}
-.pad .SEL{left:calc(50% - 84px)}.pad .STA{left:calc(50% + 6px)}
+.pad .SEL,.pad .STA{top:14px;width:74px;height:30px;border-radius:14px;font:700 10px var(--mono);letter-spacing:.1em;background:linear-gradient(180deg,#3a332d,#231e1a);color:#efe7d6}
+.pad .SEL{left:calc(50% - 80px)}.pad .STA{left:calc(50% + 6px)}
 
 @media (orientation:landscape) and (max-height:600px){
   .view.play .playbar{position:absolute;top:0;left:0;right:0;z-index:3;padding:6px 10px;pointer-events:none}
@@ -185,11 +185,11 @@ html.playing body{background:linear-gradient(180deg,#efe7d6,#ddd2bb)}
   .pad .A,.pad .B{width:min(10vw,72px);height:min(10vw,72px)}
   .pad .L,.pad .R{top:56px;width:min(16vw,110px)}
   .pad .L{left:3%}.pad .R{right:3%}
-  .pad .SEL{left:3%;bottom:12px}.pad .STA{left:auto;right:3%;bottom:12px}
+  .pad .SEL{left:3%;top:auto;bottom:12px}.pad .STA{left:auto;right:3%;top:auto;bottom:12px}
 }
 
 /* ===== split: two players on one device ===== */
-.view.split{max-width:none;height:100dvh;padding:0;flex-direction:column;position:relative}
+.view.split{max-width:none;height:calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));padding:0;flex-direction:column;position:relative}
 .view.split.active{display:flex}
 .seat{flex:1;display:flex;flex-direction:column;min-height:0;padding:6px 10px}
 .seat .bezel{max-width:none;width:auto;height:auto;max-height:46%;margin:0 auto;aspect-ratio:3/2;align-self:center;flex:0 1 auto}
@@ -201,7 +201,7 @@ html.playing body{background:linear-gradient(180deg,#efe7d6,#ddd2bb)}
 .pad.compact .A{top:calc(50% - min(15vw,62px))}
 .pad.compact .B{right:calc(6% + min(17vw,70px))}
 .pad.compact .L,.pad.compact .R{top:2px;height:32px}
-.pad.compact .SEL,.pad.compact .STA{bottom:4px;height:26px}
+.pad.compact .SEL,.pad.compact .STA{top:auto;bottom:4px;height:26px}
 .splitmenu{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:4}
 @media (orientation:landscape){
   .view.split{flex-direction:row}
