@@ -7,7 +7,7 @@ const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const BUTTONS = ["a", "b", "select", "start", "right", "left", "up", "down", "r", "l"];
 const GAMES = "/data/games/", SAVES = "/data/saves/", LINKDIR = "/data/link/";
-const VERSION = "2026.12.11-10";
+const VERSION = "2026.12.11-11";
 const PEER_PREFIX = "pocketlink-";
 // Optional self-hosted PeerJS server: ?peerserver=host:port (used for testing). Default is the free PeerJS cloud.
 const PEER_OPTS = (() => {
@@ -555,6 +555,7 @@ async function startSingle(g) {
   $("#playTitle").textContent = session.title;
   $("#turnSwitch").hidden = true;
   show("play");
+  applyShader();
   startAutosync();
 }
 
@@ -573,6 +574,7 @@ async function startLocalLink({ p1Game, p1Save, p2Game, p2Save, layout }) {
   M.setVolume(muted ? 0 : 1);
   setFF(1);
   session = { title: `${pretty(p1Game)} ⇄ ${pretty(p2Game)}` };
+  applyShader();
   if (layout === "split") {
     mode = "split";
     detachMainScreen();
@@ -609,6 +611,37 @@ async function quit(silent) {
   detachMainScreen();
   $("#sheet").hidden = true;
   if (!silent) { show("home"); refreshLists(); }
+}
+
+// ---------- screen effects (mGBA's built-in shaders) ----------
+const SHADERS = [
+  ["", "None (sharp pixels)"],
+  ["gba-color", "Real GBA colours"],
+  ["agb001", "Original GBA screen"],
+  ["ags001", "Backlit SP screen"],
+  ["lcd", "LCD grid"],
+  ["scanlines", "Scanlines"],
+  ["tv-mode", "Retro TV"],
+  ["vignette", "Vignette"],
+  ["xbr-lv2", "Smooth HD (xBR)"],
+  ["omniscale", "Smooth pixel art (OmniScale)"],
+  ["hq2x", "HQ2x"],
+  ["mmpx", "MMPX"],
+  ["soften", "Soft"],
+  ["motion_blur", "Motion blur"],
+];
+let shader = (() => { try { return localStorage.getItem("pl-shader") || ""; } catch { return ""; } })();
+function applyShader() {
+  if (!M || !mode || mode === "guest") return;
+  try {
+    if (shader) M.loadShader("/shaders/" + shader + ".shader"); else M.unloadShader();
+  } catch (e) { console.warn("shader", e); }
+}
+{
+  const sel = $("#shaderSel");
+  for (const [v, t] of SHADERS) { const o = document.createElement("option"); o.value = v; o.textContent = t; sel.append(o); }
+  sel.value = shader;
+  sel.onchange = () => { shader = sel.value; try { localStorage.setItem("pl-shader", shader); } catch {} applyShader(); };
 }
 
 function setFF(x) { ff = x; if (M && mode && mode !== "guest") M.setFastForwardMultiplier(x); $("#ffBtn").textContent = x + "×"; }
@@ -746,6 +779,7 @@ $("#hostStartBtn").onclick = async () => {
   audioKicked = false; kickAudio();
   M.setVolume(muted ? 0 : 1); setFF(1);
   session = { title: `Online: ${pretty(p1Game)} ⇄ ${pretty(p2Game)}` };
+  applyShader();
   // Show only the host's screen; P2's frames go to a hidden canvas that is streamed.
   const view = document.createElement("canvas"); view.width = 240; view.height = 160; view.id = "hostView";
   const p2c = document.createElement("canvas"); p2c.width = 480; p2c.height = 320; // 2x so video compression stays crisp

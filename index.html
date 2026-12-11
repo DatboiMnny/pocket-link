@@ -11,7 +11,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="style.css?v=2026.12.11-10">
+<link rel="stylesheet" href="style.css?v=2026.12.11-11">
 <!-- GitHub Pages can't send the headers the emulator's threads need; this service worker adds them. -->
 <script src="coi-serviceworker.js"></script>
 </head>
@@ -195,6 +195,7 @@
         <p class="hint">Save states (instant snapshots)</p>
         <div class="slots" id="slots"></div>
       </div>
+      <label>Screen effect (shader)<select id="shaderSel"></select></label>
       <div class="row">
         <button class="btn" id="muteBtn">Sound on</button>
         <button class="btn" id="exportSaveBtn">Export save</button>
@@ -232,6 +233,6 @@
 
   <div id="toast" class="toast" hidden></div>
 </div>
-<script type="module" src="app.js?v=2026.12.11-10"></script>
+<script type="module" src="app.js?v=2026.12.11-11"></script>
 </body>
 </html>
