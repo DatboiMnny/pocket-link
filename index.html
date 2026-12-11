@@ -11,7 +11,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=2026.12.11-5">
 <!-- GitHub Pages can't send the headers the emulator's threads need; this service worker adds them. -->
 <script src="coi-serviceworker.js"></script>
 </head>
@@ -68,7 +68,7 @@
       <input type="file" id="saveInput" hidden>
     </div>
 
-    <p class="foot">Runs on <a href="https://mgba.io" target="_blank" rel="noopener">mGBA</a> (MPL-2.0). No games are included. Only play games you own.</p>
+    <p class="foot">Runs on <a href="https://mgba.io" target="_blank" rel="noopener">mGBA</a> (MPL-2.0). No games are included. Only play games you own. <span id="ver"></span></p>
   </section>
 
   <!-- ===== Local link setup ===== -->
@@ -216,6 +216,6 @@
 
   <div id="toast" class="toast" hidden></div>
 </div>
-<script type="module" src="app.js"></script>
+<script type="module" src="app.js?v=2026.12.11-5"></script>
 </body>
 </html>

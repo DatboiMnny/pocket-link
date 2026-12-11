@@ -7,6 +7,7 @@ const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const BUTTONS = ["a", "b", "select", "start", "right", "left", "up", "down", "r", "l"];
 const GAMES = "/data/games/", SAVES = "/data/saves/", LINKDIR = "/data/link/";
+const VERSION = "2026.12.11-5";
 const PEER_PREFIX = "pocketlink-";
 // Optional self-hosted PeerJS server: ?peerserver=host:port (used for testing). Default is the free PeerJS cloud.
 const PEER_OPTS = (() => {
@@ -53,8 +54,9 @@ function download(bytes, name) {
   a.href = url; a.download = name; document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 4000);
 }
-function readFile(file) {
-  return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(new Uint8Array(r.result)); r.onerror = rej; r.readAsArrayBuffer(file); });
+async function readFile(file) {
+  if (file.arrayBuffer) return new Uint8Array(await file.arrayBuffer());
+  return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(new Uint8Array(r.result)); r.onerror = () => rej(r.error || new Error("read failed")); r.readAsArrayBuffer(file); });
 }
 function safeName(n) { return n.replace(/[\/\\:*?"<>|]+/g, "_").trim() || "game"; }
 function vibrate() { if (navigator.vibrate) try { navigator.vibrate(8); } catch {} }
@@ -86,6 +88,7 @@ async function boot() {
     return;
   }
   refreshLists();
+  $("#ver").textContent = "v" + VERSION;
   window.__pl = { M, get mode() { return mode; }, startLocalLink, startSingle, quit }; // handy for debugging
 }
 
@@ -255,24 +258,50 @@ async function unzipGame(bytes) {
 }
 
 $("#addGameBtn").onclick = () => $("#romInput").click();
+// What kind of file is this, judged by its bytes (some phone pickers drop or change the file name).
+function sniff(bytes) {
+  if (bytes.length > 4 && bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04) return "zip";
+  if (bytes.length > 0xc0 && bytes[0xb2] === 0x96) return "gba"; // fixed value in every GBA cartridge header
+  if (bytes.length > 0x150 && bytes[0x104] === 0xce && bytes[0x105] === 0xed) return "gb"; // Game Boy logo start
+  return null;
+}
 $("#romInput").onchange = async (e) => {
-  const f = e.target.files[0]; e.target.value = "";
-  if (!f || !M) return;
-  if (!/\.(gba|gbc|gb|zip)$/i.test(f.name)) return toast("That doesn't look like a game file (.gba or .zip)");
-  let name = f.name, bytes = await readFile(f);
-  if (/\.zip$/i.test(name)) {
-    try { ({ name, bytes } = await unzipGame(bytes)); }
-    catch (err) { console.warn(err); return toast("Couldn't find a .gba game inside that zip. Try unzipping it first.", 3500); }
+  const input = e.target, f = input.files && input.files[0];
+  if (!f) return;
+  if (!M) { input.value = ""; return toast("Still starting up. Try again in a moment.", 3000); }
+  toast("Adding game…", 20000);
+  try {
+    // read before clearing the picker: on some iPhones clearing it first loses the file
+    let bytes = await readFile(f);
+    input.value = "";
+    let name = f.name || "game";
+    let kind = sniff(bytes);
+    if (kind === "zip") {
+      ({ name, bytes } = await unzipGame(bytes));
+      kind = sniff(bytes) || "gba";
+    }
+    if (!kind) return toast("That doesn't look like a GBA game file (.gba or a .zip with one inside).", 4000);
+    name = safeName(name.split("/").pop());
+    if (!/\.(gba|gbc|gb)$/i.test(name)) name = base(name) + (kind === "gb" ? ".gb" : ".gba");
+    idCache.delete(name); mixedReady.delete(name);
+    M.FS.writeFile(GAMES + name, bytes);
+    await sync(true);
+    refreshLists();
+    toast("Added " + pretty(name), 3000);
+  } catch (err) {
+    console.error(err);
+    input.value = "";
+    toast(err && /zip/.test(err.message) ? "Couldn't open that zip. Try unzipping it first and adding the .gba." : "Couldn't add that file: " + (err?.message || err), 5000);
   }
-  name = safeName(name);
-  idCache.delete(name); mixedReady.delete(name);
-  M.FS.writeFile(GAMES + name, bytes);
-  await sync(true); refreshLists(); toast("Added " + pretty(name));
 };
 $("#importSaveBtn").onclick = () => $("#saveInput").click();
 $("#saveInput").onchange = async (e) => {
-  const f = e.target.files[0]; e.target.value = "";
-  if (!f || !M) return;
+  const f = e.target.files && e.target.files[0];
+  if (!f) return;
+  if (!M) { e.target.value = ""; return toast("Still starting up. Try again in a moment.", 3000); }
+  const saveBytes = await readFile(f).catch((err) => { toast("Couldn't read that file: " + err.message, 4000); return null; });
+  e.target.value = "";
+  if (!saveBytes) return;
   let name = safeName(f.name).replace(/\.srm$/i, ".sav");
   if (!/\.sav$/i.test(name)) name += ".sav";
   // offer to attach the save to a game so it loads automatically
@@ -283,7 +312,7 @@ $("#saveInput").onchange = async (e) => {
     if (n >= 1 && n <= games.length) name = base(games[n - 1]) + ".sav";
   }
   if (exists(SAVES + name)) M.FS.writeFile(SAVES + name + ".bak", M.FS.readFile(SAVES + name));
-  M.FS.writeFile(SAVES + name, await readFile(f));
+  M.FS.writeFile(SAVES + name, saveBytes);
   await sync(true); refreshLists(); toast("Imported " + name);
 };
 function gameMenu(g) {
