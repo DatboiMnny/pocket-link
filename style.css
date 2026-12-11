@@ -303,3 +303,42 @@ html.playing body{background:#bdbab2}
   .view.play .pad .SEL{left:4%}.view.play .pad .STA{left:auto;right:4%}
 }
 .view.play .pad .SEL::before,.view.play .pad .STA::before{content:"";position:absolute;inset:-14px -8px}
+
+/* ===== polish: borderless screen, full-height shell, roomier controls ===== */
+/* The shell is pinned to the screen edges (100dvh is unreliable in iOS home-screen apps)
+   and runs under the home indicator; the pad keeps clear of it with padding. */
+.view.play.active{position:fixed;top:env(safe-area-inset-top);left:env(safe-area-inset-left);right:env(safe-area-inset-right);bottom:0;
+  height:auto;margin:4px 4px 0;border-radius:18px 18px 0 0}
+/* The game fills the width at exactly 3:2: no frame, no letterbox bars. */
+.view.play .screenwrap{padding:0 8px}
+.view.play .bezel{aspect-ratio:3/2;height:auto;padding:0;border-radius:8px;background:#000;
+  box-shadow:0 0 0 1px rgba(0,0,0,.55),0 2px 0 1px rgba(255,255,255,.55),inset 0 0 0 1px rgba(0,0,0,.6)}
+.view.play .bezel::before,.view.play .bezel::after{content:none}
+.view.play .bezel canvas,.view.play .bezel video{border-radius:8px;box-shadow:none;object-fit:fill}
+.view.play .bezel video{object-fit:contain}
+
+@media (orientation:portrait),(min-height:601px){
+  .view.play .playbar{padding:8px 10px 10px}
+  /* controls take all the room under the screen, laid out as a handheld: shoulders, then D-pad and A/B, then Select/Start */
+  .view.play .pad{--S:min(20vw,84px);flex:1;max-height:none;min-height:230px;margin:0;padding-bottom:env(safe-area-inset-bottom)}
+  .view.play .pad .L,.view.play .pad .R{top:max(12px,calc(46% - env(safe-area-inset-bottom)/2 - var(--S)*2.35));width:min(28vw,120px);height:40px;font-size:14px}
+  .view.play .pad .L{left:0;border-radius:6px 22px 14px 6px;border-left:0}
+  .view.play .pad .R{right:0;border-radius:22px 6px 6px 14px;border-right:0}
+  .view.play .pad .dpad{left:5%;top:calc(46% - env(safe-area-inset-bottom)/2);width:min(42vw,178px);transform:translateY(-50%)}
+  .view.play .pad .A,.view.play .pad .B{width:var(--S);height:var(--S);font-size:24px}
+  .view.play .pad .A{right:5%;top:calc(46% - env(safe-area-inset-bottom)/2 - var(--S)*.95)}
+  .view.play .pad .B{right:calc(5% + var(--S)*1.12);top:calc(46% - env(safe-area-inset-bottom)/2 - var(--S)*.3)}
+  .view.play .abwell{width:calc(var(--S)*2.55);height:calc(var(--S)*1.26);right:calc(5% - var(--S)*.18);top:calc(46% - env(safe-area-inset-bottom)/2 - var(--S)*.88)}
+  .view.play .pad .SEL,.view.play .pad .STA{bottom:calc(env(safe-area-inset-bottom) + 34px);width:60px;height:18px}
+  .view.play .pad .SEL{left:calc(50% - 72px)}.view.play .pad .STA{left:calc(50% + 12px)}
+  .view.play .grille{bottom:calc(env(safe-area-inset-bottom) + 20px)}
+}
+/* bigger, forgiving touch areas for the small buttons */
+.view.play .pad .SEL::before,.view.play .pad .STA::before{inset:-18px -10px -22px}
+.view.play .pad .L::before,.view.play .pad .R::before{content:"";position:absolute;inset:-12px -6px -14px}
+/* pressing feels like pressing: buttons sink and darken a little */
+.view.play .pad .b{transition:transform .04s,filter .04s}
+.view.play .pad .A.down,.view.play .pad .B.down{transform:translateY(3px) scale(.97);filter:brightness(.88);box-shadow:0 1px 0 #5e0d2a,inset 0 2px 6px rgba(0,0,0,.3)}
+.view.play .pad .L.down,.view.play .pad .R.down{transform:translateY(2px);filter:brightness(.92);box-shadow:0 1px 0 #8d8a82}
+.view.play .pad .dpad em{background:rgba(255,255,255,.14)}
+.view.play .pad .dpad em.on{opacity:1}
