@@ -342,3 +342,22 @@ html.playing body{background:#bdbab2}
 .view.play .pad .L.down,.view.play .pad .R.down{transform:translateY(2px);filter:brightness(.92);box-shadow:0 1px 0 #8d8a82}
 .view.play .pad .dpad em{background:rgba(255,255,255,.14)}
 .view.play .pad .dpad em.on{opacity:1}
+
+/* ===== split: borderless screens, controls that fit in landscape ===== */
+.seat .bezel{padding:0;border:0;border-radius:8px;background:#000;box-shadow:0 0 0 2px var(--ink),0 3px 0 2px var(--ink)}
+.seat .bezel::before,.seat .bezel::after{content:none}
+.seat .bezel canvas{border-radius:8px;object-fit:fill}
+@media (orientation:landscape){
+  .seat{padding:8px 10px 6px}
+  .seat .bezel{max-height:52%;width:auto}
+  .pad.compact{--C:min(13vh,54px)}
+  .pad.compact .dpad{left:4%;top:58%;width:min(30vh,118px);transform:translateY(-50%)}
+  .pad.compact .A,.pad.compact .B{width:var(--C);height:var(--C)}
+  .pad.compact .A{right:4%;top:calc(58% - var(--C)*.95)}
+  .pad.compact .B{right:calc(4% + var(--C)*1.1);top:calc(58% - var(--C)*.3)}
+  .pad.compact .L,.pad.compact .R{top:4px;height:28px;width:min(18vw,90px)}
+  .pad.compact .L{left:4%}.pad.compact .R{right:4%}
+  .pad.compact .SEL,.pad.compact .STA{top:auto;bottom:2px;height:24px;width:64px}
+  .pad.compact .SEL{left:calc(50% - 68px)}.pad.compact .STA{left:calc(50% + 4px);right:auto}
+  .splitmenu{bottom:auto;top:50%;transform:translate(-50%,-50%)}
+}
