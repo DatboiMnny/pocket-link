@@ -11,7 +11,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="style.css?v=2026.12.11-6">
+<link rel="stylesheet" href="style.css?v=2026.12.11-7">
 <!-- GitHub Pages can't send the headers the emulator's threads need; this service worker adds them. -->
 <script src="coi-serviceworker.js"></script>
 </head>
@@ -27,12 +27,19 @@
 
     <div id="bootMsg" class="glass notice">Starting the emulator…</div>
 
-    <div class="glass card hero" id="continueCard" hidden>
-      <h2>Continue</h2>
-      <p class="hint" id="continueHint"></p>
-      <button class="btn primary wide big" id="continueBtn">Continue</button>
+    <button class="startbtn" id="startBtn"><span>START</span><small id="startSub">Pick a region</small></button>
+
+    <div class="glass card">
+      <div class="card-head"><h2>Link cable</h2></div>
+      <p class="hint">Trade and battle, like plugging in a real link cable.</p>
+      <div class="grid2">
+        <button class="tile" id="linkLocalBtn"><b>On this device</b><span>Two saves, one phone. Take turns or play face to face.</span></button>
+        <button class="tile" id="linkOnlineBtn"><b>Online with a friend</b><span>Host on your phone, your friend joins with a code.</span></button>
+      </div>
     </div>
 
+    <details class="manage" id="manageBox">
+    <summary class="managesum">Games, saves &amp; settings</summary>
     <div class="glass card need" id="needCard">
       <details id="needBox" open>
       <summary class="h2sum"><h2>What you need</h2></summary>
@@ -60,14 +67,6 @@
       <input type="file" id="romInput" hidden><!-- no accept filter: iOS greys out .gba files when one is set -->
     </div>
 
-    <div class="glass card">
-      <div class="card-head"><h2>Link cable</h2></div>
-      <p class="hint">Trade and battle between two games, like plugging in a real link cable.</p>
-      <div class="grid2">
-        <button class="tile" id="linkLocalBtn"><b>On this device</b><span>Two saves, one phone. Take turns or play face to face.</span></button>
-        <button class="tile" id="linkOnlineBtn"><b>Online with a friend</b><span>Host on your phone, your friend joins with a code.</span></button>
-      </div>
-    </div>
 
     <div class="glass card">
       <div class="card-head"><h2>Save files</h2><button class="btn" id="importSaveBtn">Import .sav</button></div>
@@ -75,7 +74,16 @@
       <input type="file" id="saveInput" hidden>
     </div>
 
+    </details>
+
     <p class="foot">Runs on <a href="https://mgba.io" target="_blank" rel="noopener">mGBA</a> (MPL-2.0). No games are included. Only play games you own. <span id="ver"></span></p>
+  </section>
+
+  <!-- ===== Region select ===== -->
+  <section id="regions" class="view">
+    <header class="top"><button class="btn icon" data-home>‹</button><h1>Pick a region</h1></header>
+    <div id="regionTiles"></div>
+    <p class="hint center">Both regions are mixed: every version's wild Pokémon live in each. Your save for each region is kept on this phone.</p>
   </section>
 
   <!-- ===== Local link setup ===== -->
@@ -205,8 +213,8 @@
       <p class="lead">A Game Boy Advance player for your phone, with a link cable built in.</p>
       <h3>How to play</h3>
       <ul>
-        <li>Tap <b>Add game</b> and pick your own .gba file (FireRed, LeafGreen, Ruby, Sapphire or Emerald).</li>
-        <li>Tap <b>Play</b>. Use the on-screen D-pad, A, B, L, R, Start and Select. Turn your phone sideways for a wider view.</li>
+        <li>Open <b>Games, saves &amp; settings</b>, tap <b>Add game</b> and pick your own .gba file (FireRed, LeafGreen, Ruby, Sapphire or Emerald).</li>
+        <li>Tap <b>START</b> and pick Kanto or Hoenn. Use the on-screen D-pad, A, B, L, R, Start and Select. Turn your phone sideways for a wider view.</li>
         <li>Save inside the game as usual. Your progress stays on this phone.</li>
       </ul>
       <h3>What you can do</h3>
@@ -214,7 +222,7 @@
         <li><b>Save states:</b> instant snapshots from the Menu, 4 slots.</li>
         <li><b>Fast forward:</b> tap 1× to speed up to 2× or 4×.</li>
         <li><b>Link on one phone:</b> trade or battle between two saves, taking turns or face to face.</li>
-        <li><b>Mixed regions:</b> one Kanto, one Hoenn. Every version's wild Pokémon turn up in whichever game you play (switch under Your games).</li>
+        <li><b>Mixed regions:</b> one Kanto, one Hoenn. Every version's wild Pokémon turn up in whichever game you play (switch under Games, saves &amp; settings).</li>
         <li><b>Link online:</b> host a room and send your friend the 6-letter code. They join from their phone, trade or battle, then take their save home.</li>
       </ul>
       <button class="btn primary wide" id="welcomeOk">Let's go</button>
@@ -223,6 +231,6 @@
 
   <div id="toast" class="toast" hidden></div>
 </div>
-<script type="module" src="app.js?v=2026.12.11-6"></script>
+<script type="module" src="app.js?v=2026.12.11-7"></script>
 </body>
 </html>

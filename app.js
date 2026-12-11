@@ -7,7 +7,7 @@ const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const BUTTONS = ["a", "b", "select", "start", "right", "left", "up", "down", "r", "l"];
 const GAMES = "/data/games/", SAVES = "/data/saves/", LINKDIR = "/data/link/";
-const VERSION = "2026.12.11-6";
+const VERSION = "2026.12.11-7";
 const PEER_PREFIX = "pocketlink-";
 // Optional self-hosted PeerJS server: ?peerserver=host:port (used for testing). Default is the free PeerJS cloud.
 const PEER_OPTS = (() => {
@@ -156,6 +156,64 @@ async function romPath(g) {
 $("#mixToggle").checked = mixOn;
 $("#mixToggle").onchange = (e) => { mixOn = e.target.checked; try { localStorage.setItem("pl-mix", mixOn ? "1" : "0"); } catch {} toast(mixOn ? "Mixed regions on" : "Mixed regions off"); };
 
+// ---------- START -> pick a region ----------
+// With mixed regions every version of a region plays the same, so each region is one choice.
+// The version used is the one you picked before, else one that already has a save, else the default.
+const REGIONS = [
+  { id: "Kanto", order: ["FireRed", "LeafGreen"], color: "#e8452c", blurb: "Pallet Town, the Sevii Islands, the original 151" },
+  { id: "Hoenn", order: ["Emerald", "Ruby", "Sapphire"], color: "#2f8f86", blurb: "Littleroot Town, Groudon, Kyogre and Rayquaza" },
+];
+function regionGames(r, games) {
+  return games.filter((g) => identify(g)?.region === r.id)
+    .sort((a, b) => r.order.indexOf(identify(a).name) - r.order.indexOf(identify(b).name));
+}
+function regionPick(r, list) {
+  let want = null; try { want = localStorage.getItem("pl-ver-" + r.id); } catch {}
+  if (want && list.includes(want)) return want;
+  return list.find((g) => exists(SAVES + base(g) + ".sav")) || list[0];
+}
+function renderRegions(games) {
+  const box = $("#regionTiles");
+  box.innerHTML = "";
+  let any = false;
+  for (const r of REGIONS) {
+    const list = regionGames(r, games);
+    const tile = document.createElement("div");
+    tile.className = "glass region";
+    tile.style.setProperty("--rc", r.color);
+    if (!list.length) {
+      tile.innerHTML = `<div class="rname">${r.id}</div><p class="hint">Add ${r.order.join(", ").replace(/, ([^,]*)$/, " or $1")} under "Games, saves & settings" to unlock.</p>`;
+      tile.classList.add("locked");
+      box.append(tile);
+      continue;
+    }
+    any = true;
+    const g = regionPick(r, list), hasSave = exists(SAVES + base(g) + ".sav");
+    tile.innerHTML = `<div class="rname">${r.id}</div><p class="hint">${r.blurb}</p>
+      <button class="btn primary wide big">${hasSave ? "Continue" : "New adventure"}</button>
+      <label class="ver">Version<select></select></label>`;
+    const sel = tile.querySelector("select");
+    for (const x of list) { const o = document.createElement("option"); o.value = x; o.textContent = identify(x).name + (exists(SAVES + base(x) + ".sav") ? " (has save)" : ""); sel.append(o); }
+    sel.value = g;
+    tile.querySelector(".ver").hidden = list.length < 2;
+    sel.onchange = () => { try { localStorage.setItem("pl-ver-" + r.id, sel.value); } catch {} renderRegions(ls(GAMES)); };
+    tile.querySelector(".btn").onclick = () => startSingle(sel.value);
+    box.append(tile);
+  }
+  $("#startSub").textContent = any ? "Pick a region" : "Add your games first";
+}
+$("#startBtn").onclick = () => {
+  if (!M) return toast("Still starting up. Try again in a moment.");
+  if (!ls(GAMES).some((g) => identify(g)?.region)) {
+    $("#manageBox").open = true;
+    $("#manageBox").scrollIntoView({ behavior: "smooth" });
+    return toast("Add your game files first", 3000);
+  }
+  renderRegions(ls(GAMES));
+  show("regions");
+};
+$$("[data-home]").forEach((b) => (b.onclick = () => show("home")));
+
 // ---------- library ----------
 function refreshLists() {
   if (!M) return;
@@ -184,14 +242,8 @@ function refreshLists() {
       gl.append(li);
     }
   }
-  // Continue: the last game played, if it's still here
-  let last = null; try { last = localStorage.getItem("pl-last"); } catch {}
-  if (last && games.includes(last)) {
-    $("#continueCard").hidden = false;
-    $("#continueBtn").textContent = "Continue " + pretty(last);
-    $("#continueHint").textContent = "Pick up where you left off.";
-    $("#continueBtn").onclick = () => startSingle(last);
-  } else $("#continueCard").hidden = true;
+  renderRegions(games);
+  $("#manageBox").open = !games.length;
   // the setup guide folds away once there's a game to play
   $("#needBox").open = !games.length;
   const saves = ls(SAVES).filter((s) => /\.(sav|srm)$/i.test(s)).sort();
