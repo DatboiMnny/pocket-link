@@ -150,6 +150,7 @@ html.playing body{background:linear-gradient(180deg,#efe7d6,#ddd2bb)}
 .bezel canvas,.bezel video{display:block;width:100%;height:100%;border-radius:6px;background:#000;image-rendering:pixelated;image-rendering:crisp-edges;object-fit:contain}
 #screen{position:fixed;left:-9999px;top:0;width:240px;height:160px}
 .bezel #screen{position:static;width:100%;height:100%}
+.bezel #screen3d{position:absolute;inset:0;width:100%;height:100%;border-radius:inherit;image-rendering:auto;pointer-events:none;background:#000}
 
 /* controls: chunky keycaps */
 .pad{position:relative;flex:1;min-height:250px;max-height:430px;margin-top:auto;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}

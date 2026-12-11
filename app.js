@@ -7,12 +7,15 @@ import * as WORLD from "./world.js";
 import { createWorldMap } from "./worldmap.js";
 import { SPECIES } from "./species.js";
 import { initFriends } from "./friends.js";
+import { captureWasmMemory, createView3D } from "./gba3d.js";
+
+captureWasmMemory(); // must run before the emulator starts, so the 3D view can read the game
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const BUTTONS = ["a", "b", "select", "start", "right", "left", "up", "down", "r", "l"];
 const GAMES = "/data/games/", SAVES = "/data/saves/", LINKDIR = "/data/link/";
-const VERSION = "2026.12.11-19";
+const VERSION = "2026.12.11-20";
 const PEER_PREFIX = "pocketlink-";
 // Optional self-hosted PeerJS server: ?peerserver=host:port (used for testing). Default is the free PeerJS cloud.
 const PEER_OPTS = (() => {
@@ -27,6 +30,8 @@ let mode = null;       // null | 'single' | 'turns' | 'split' | 'host' | 'guest'
 let ff = 1;
 let muted = false;
 let session = null;    // current play session details
+let view3d = null;     // the 3D overworld view (single player, Gen 3 Pokémon)
+let want3d = localStorage.getItem("pl-3d") === "1";
 
 // ---------- helpers ----------
 function toast(msg, ms = 2200) {
@@ -89,6 +94,7 @@ async function boot() {
     M.toggleInput(false); // we drive input ourselves (keyboard + touch), so text boxes keep working
     M.addCoreCallbacks({ saveDataUpdatedCallback: () => sync() });
     installShaders();
+    view3d = createView3D({ M, parent: () => $("#mainBezel") });
     msg.hidden = true;
     // ask the browser not to clear games/saves when space is low (Safari can otherwise evict unused sites)
     navigator.storage?.persist?.().catch(() => {});
@@ -105,7 +111,7 @@ async function boot() {
   refreshLists();
   $("#ver").textContent = "v" + VERSION;
   friends = initFriends(friendDeps());
-  window.__pl = { get wm() { return wm; }, get friends() { return friends; }, M, get mode() { return mode; }, startLocalLink, startSingle, startDS, quit, DSS }; // handy for debugging
+  window.__pl = { get wm() { return wm; }, get friends() { return friends; }, M, get mode() { return mode; }, startLocalLink, startSingle, startDS, quit, DSS, set3d, debug3d: () => view3d?.debug(), get view3d() { return view3d; } }; // handy for debugging
 }
 
 // ---------- game recognition ----------
@@ -738,6 +744,18 @@ async function startSingle(g) {
   show("play");
   applyShader();
   startAutosync();
+  try { view3d?.game(M.FS.readFile(rp)); view3d?.setEnabled(want3d && view3d.supported()); } catch (e) { console.warn("3d", e); }
+}
+
+// ---------- 3D view ----------
+function set3d(on) {
+  want3d = !!on;
+  try { localStorage.setItem("pl-3d", want3d ? "1" : "0"); } catch {}
+  if (mode === "single" && view3d) {
+    if (want3d && !view3d.supported()) toast("3D view works in Pokémon Ruby, Sapphire, Emerald, FireRed and LeafGreen");
+    view3d.setEnabled(want3d && view3d.supported());
+  }
+  $("#view3dBtn").textContent = want3d ? "3D view on" : "3D view off";
 }
 
 async function startLocalLink({ p1Game, p1Save, p2Game, p2Save, layout }) {
@@ -790,6 +808,7 @@ async function quit(silent) {
     await sync(true);
   }
   mode = null; session = null;
+  view3d?.setEnabled(false); view3d?.game(null);
   detachMainScreen();
   $("#sheet").hidden = true;
   if (!silent) { show("home"); refreshLists(); }
@@ -911,6 +930,8 @@ function openSheet() {
   const linked = mode !== "single" && mode !== "ds";
   $("#stateBlock").hidden = linked;
   $("#shaderRow").hidden = mode === "ds";
+  $("#view3dBtn").hidden = mode !== "single";
+  $("#view3dBtn").textContent = want3d ? "3D view on" : "3D view off";
   $("#sheetTitle").textContent = session?.title || "Menu";
   $("#muteBtn").textContent = muted ? "Sound off" : "Sound on";
   $("#sheetHint").textContent = linked
@@ -939,6 +960,7 @@ function openSheet() {
 }
 $("#menuBtn").onclick = $("#dsMenuBtn").onclick = openSheet;
 $("#splitMenuBtn").onclick = openSheet;
+$("#view3dBtn").onclick = () => { set3d(!want3d); if (want3d && view3d?.supported()) $("#sheet").hidden = true; };
 $("#sheetClose").onclick = () => ($("#sheet").hidden = true);
 $("#sheet").addEventListener("click", (e) => { if (e.target.id === "sheet") $("#sheet").hidden = true; });
 $("#muteBtn").onclick = () => { muted = !muted; if (mode === "ds") { try { dsFrame()?.DS?.setMuted(muted); } catch {} } else M.setVolume(muted ? 0 : 1); $("#muteBtn").textContent = muted ? "Sound off" : "Sound on"; };

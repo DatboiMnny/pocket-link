@@ -14,6 +14,15 @@ browser (IndexedDB) and never uploaded.
 - **Link cable on one device**: two linked GBAs, each with its own save. *Take turns* (one screen, swap players) or *Two players* (both screens at once, face to face in portrait, side by side in landscape)
 - **Link cable online**: the host's phone runs both linked GBAs; the friend joins with a 6-character code, sees their screen as a live video stream and sends button presses back (WebRTC via PeerJS). The friend can bring their own save and take it home with "Save to my phone"
 
+## 3D view
+
+In Pokémon Ruby, Sapphire, Emerald, FireRed and LeafGreen, **Menu → 3D view** redraws the overworld as a small 3D diorama while you play, using the game's own pixel art:
+- It reads the running game each frame: the map, its tile graphics and palettes, the camera, and the sprites. Nothing is pre-made, so it works on every map, indoors too, and follows doors, animations and fades.
+- Buildings stand up with their walls at the front and rounded hipped roofs. Trees become round bushes on trunks, fences and posts are cut-outs, and water sits a little lower than the ground.
+- People and Pokémon stand as upright cut-outs. A low sun casts soft shadows, the ground darkens a little around tall things, and the top and bottom of the view blur like a photo of a model.
+- Text boxes and menus stay flat and sharp on top. Battles, full-screen menus and anything else that isn't the overworld switch back to the normal picture automatically.
+- Single player only. The setting is remembered. `gba3d.js` has the details: it finds the GBA's memory inside the emulator from a save-state snapshot, then rebuilds the scene in WebGL2.
+
 ## World map and fast travel
 START opens a pixel-art world map with every region as an island: Kanto (with the Sevii Islands) joined to Johto, Hoenn, Sinnoh and Unova. Tap an island to zoom in, drag to look around, tap a town.
 - **Kanto and Hoenn** read your save: towns you can Fly to in the game light up, and a pin marks where you saved. Choose *Fly* and the app sets your save to continue at that town (the same "continue somewhere else" warp the games use after the Hall of Fame or a link-room save), then starts the game: pick CONTINUE and you're there. A copy of the save from before the trip is kept as `<game> (before fast travel).sav` in the save list.
