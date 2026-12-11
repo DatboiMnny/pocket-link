@@ -10,6 +10,7 @@ browser (IndexedDB) and never uploaded.
 - Play GBA (and GB/GBC) games with touch controls (multi-touch, sliding D-pad, diagonals) or a keyboard
 - In-game saves kept on the device automatically, plus import/export of `.sav` files
 - 4 save-state slots and fast forward (1×/2×/4×)
+- Screen effects (in the in-game Menu): mGBA's built-in shaders, e.g. real GBA colours, original GBA / SP screen, LCD grid, scanlines, retro TV, xBR and OmniScale smoothing. The choice is remembered. With an effect on, the core renders at about 3× GBA resolution so grids and smoothing have room; in link sessions the core keeps its own render size (the device's pixel density)
 - **Link cable on one device**: two linked GBAs, each with its own save. *Take turns* (one screen, swap players) or *Two players* (both screens at once, face to face in portrait, side by side in landscape)
 - **Link cable online**: the host's phone runs both linked GBAs; the friend joins with a 6-character code, sees their screen as a live video stream and sends button presses back (WebRTC via PeerJS). The friend can bring their own save and take it home with "Save to my phone"
 
@@ -24,7 +25,7 @@ Arrows = D-pad, X = A, Z = B, A/S = L/R, Enter = Start, Backspace = Select. In t
 - Online link uses the free PeerJS cloud server for the handshake and its public STUN/TURN servers.
 
 ## Look
-Retro-futuristic: 70s space-age console hardware (cream plastic panels, chunky keycaps, amber CRT readouts), Space Grotesk / Space Mono / VT323 fonts (SIL OFL, `vendor/fonts/`). A one-time welcome pop-up explains the app (reopen with the ? button), and the home screen lists the supported games and recognises each added file from its cartridge header.
+Play screen: a classic grey handheld (framed screen with power light, recessed D-pad, tilted A/B, slanted Select/Start, speaker grille). Home screen: retro-futuristic, 70s space-age console hardware (cream plastic panels, chunky keycaps, amber CRT readouts), Space Grotesk / Space Mono / VT323 fonts (SIL OFL, `vendor/fonts/`). A one-time welcome pop-up explains the app (reopen with the ? button), and the home screen lists the supported games and recognises each added file from its cartridge header.
 
 ## Third-party code (in `vendor/`)
 - mGBA wasm build: MPL-2.0 (`vendor/mgba/LICENSE`)

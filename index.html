@@ -11,7 +11,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="style.css?v=2026.12.11-11">
+<link rel="stylesheet" href="style.css?v=2026.12.11-12">
 <!-- GitHub Pages can't send the headers the emulator's threads need; this service worker adds them. -->
 <script src="coi-serviceworker.js"></script>
 </head>
@@ -168,9 +168,9 @@
 
   <!-- ===== Split (two players on one device) ===== -->
   <section id="split" class="view split">
-    <div class="seat p2"><div class="bezel" id="bez2"><canvas id="cv2" width="240" height="160"></canvas></div><div class="pad compact" id="pad2"></div></div>
+    <div class="seat p2"><div class="bezel" id="bez2"><canvas id="cv2" width="240" height="160" data-follow="1"></canvas></div><div class="pad compact" id="pad2"></div></div>
     <button class="btn small splitmenu" id="splitMenuBtn">Menu</button>
-    <div class="seat p1"><div class="bezel" id="bez1"><canvas id="cv1" width="240" height="160"></canvas></div><div class="pad compact" id="pad1"></div></div>
+    <div class="seat p1"><div class="bezel" id="bez1"><canvas id="cv1" width="240" height="160" data-follow="1"></canvas></div><div class="pad compact" id="pad1"></div></div>
   </section>
 
   <!-- ===== Guest (online, playing on someone else's host) ===== -->
@@ -233,6 +233,6 @@
 
   <div id="toast" class="toast" hidden></div>
 </div>
-<script type="module" src="app.js?v=2026.12.11-11"></script>
+<script type="module" src="app.js?v=2026.12.11-12"></script>
 </body>
 </html>

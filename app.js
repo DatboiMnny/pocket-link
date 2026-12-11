@@ -7,7 +7,7 @@ const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const BUTTONS = ["a", "b", "select", "start", "right", "left", "up", "down", "r", "l"];
 const GAMES = "/data/games/", SAVES = "/data/saves/", LINKDIR = "/data/link/";
-const VERSION = "2026.12.11-11";
+const VERSION = "2026.12.11-12";
 const PEER_PREFIX = "pocketlink-";
 // Optional self-hosted PeerJS server: ?peerserver=host:port (used for testing). Default is the free PeerJS cloud.
 const PEER_OPTS = (() => {
@@ -522,6 +522,10 @@ function startDual(targets, pattern) {
     if (!dual) return;
     // The canvas now holds the frame drawn for the player we set last time.
     const c = ctxs[shown];
+    // on-screen copies follow the core's render size, so screen effects keep their detail
+    if (c && c.canvas.dataset.follow && (c.canvas.width !== gl.width || c.canvas.height !== gl.height)) {
+      c.canvas.width = gl.width; c.canvas.height = gl.height; c.imageSmoothingEnabled = false;
+    }
     if (c) { c.drawImage(gl, 0, 0, c.canvas.width, c.canvas.height); dual.frames[shown]++; }
     shown = pattern[i++ % pattern.length];
     setActive(shown);
@@ -631,9 +635,13 @@ const SHADERS = [
   ["motion_blur", "Motion blur"],
 ];
 let shader = (() => { try { return localStorage.getItem("pl-shader") || ""; } catch { return ""; } })();
+// Shaders need room to draw (grids, scanlines, smoothing), so with one on the core renders
+// at about 3x GBA resolution in device pixels; with none it stays at native size.
+function shaderScale() { return shader ? Math.max(1, Math.min(4, Math.ceil(3 / (window.devicePixelRatio || 1)))) : 1; }
 function applyShader() {
   if (!M || !mode || mode === "guest") return;
   try {
+    M.setCoreSettings({ highResolutionScale: shaderScale() });
     if (shader) M.loadShader("/shaders/" + shader + ".shader"); else M.unloadShader();
   } catch (e) { console.warn("shader", e); }
 }
@@ -781,7 +789,7 @@ $("#hostStartBtn").onclick = async () => {
   session = { title: `Online: ${pretty(p1Game)} ⇄ ${pretty(p2Game)}` };
   applyShader();
   // Show only the host's screen; P2's frames go to a hidden canvas that is streamed.
-  const view = document.createElement("canvas"); view.width = 240; view.height = 160; view.id = "hostView";
+  const view = document.createElement("canvas"); view.width = 240; view.height = 160; view.id = "hostView"; view.dataset.follow = "1";
   const p2c = document.createElement("canvas"); p2c.width = 480; p2c.height = 320; // 2x so video compression stays crisp
   hostState.p2Game = p2Game;
   detachMainScreen();
