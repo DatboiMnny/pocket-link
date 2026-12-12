@@ -7,16 +7,16 @@ import * as WORLD from "./world.js";
 import { createWorldMap } from "./worldmap.js";
 import { SPECIES } from "./species.js";
 import { initFriends } from "./friends.js";
-import { captureWasmMemory, createView3D, createGbaMemory } from "./gba3d.js";
+import { captureWasmMemory, createGbaMemory } from "./gbamem.js";
 import { patchShinyOdds, createShinyWatch, SHINY_ODDS } from "./shiny.js";
 
-captureWasmMemory(); // must run before the emulator starts, so the 3D view can read the game
+captureWasmMemory(); // must run before the emulator starts, so the shiny alert can read the game
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const BUTTONS = ["a", "b", "select", "start", "right", "left", "up", "down", "r", "l"];
 const GAMES = "/data/games/", SAVES = "/data/saves/", LINKDIR = "/data/link/";
-const VERSION = "2026.12.12-1";
+const VERSION = "2026.12.12-2";
 const PEER_PREFIX = "pocketlink-";
 // Optional self-hosted PeerJS server: ?peerserver=host:port (used for testing). Default is the free PeerJS cloud.
 const PEER_OPTS = (() => {
@@ -31,10 +31,6 @@ let mode = null;       // null | 'single' | 'turns' | 'split' | 'host' | 'guest'
 let ff = 1;
 let muted = false;
 let session = null;    // current play session details
-let view3d = null;     // the 3D overworld view (single player, Gen 3 Pokémon)
-// 3D view: "off", "diorama" (high camera, keeps the game's look) or "blocks" (close camera, block world)
-let style3d = { "1": "diorama", diorama: "diorama", blocks: "blocks" }[localStorage.getItem("pl-3d")] || "off";
-const LABEL3D = { off: "3D view: off", diorama: "3D view: diorama", blocks: "3D view: blocks" };
 let gmem = null, shinyWatch = null; // the running game's memory (found once per game), the shiny alert
 const shinyBoosted = new Map(); // game -> whether its loaded copy has the better shiny odds
 
@@ -100,7 +96,6 @@ async function boot() {
     M.addCoreCallbacks({ saveDataUpdatedCallback: () => sync() });
     installShaders();
     gmem = createGbaMemory(M);
-    view3d = createView3D({ mem: gmem, parent: () => $("#mainBezel") });
     shinyWatch = createShinyWatch({ mem: gmem, onShiny: shinyAlert });
     msg.hidden = true;
     // ask the browser not to clear games/saves when space is low (Safari can otherwise evict unused sites)
@@ -118,7 +113,7 @@ async function boot() {
   refreshLists();
   $("#ver").textContent = "v" + VERSION;
   friends = initFriends(friendDeps());
-  window.__pl = { get wm() { return wm; }, get friends() { return friends; }, M, get mode() { return mode; }, startLocalLink, startSingle, startDS, quit, DSS, set3d, debug3d: () => view3d?.debug(), get shinyWatch() { return shinyWatch; }, get gmem() { return gmem; }, get view3d() { return view3d; } }; // handy for debugging
+  window.__pl = { get wm() { return wm; }, get friends() { return friends; }, M, get mode() { return mode; }, startLocalLink, startSingle, startDS, quit, DSS, get shinyWatch() { return shinyWatch; }, get gmem() { return gmem; } }; // handy for debugging
 }
 
 // ---------- game recognition ----------
@@ -773,7 +768,6 @@ async function startSingle(g) {
   applyShader();
   startAutosync();
   gmem?.reset();
-  try { view3d?.game(M.FS.readFile(rp)); if (style3d !== "off") view3d?.setStyle(style3d); view3d?.setEnabled(style3d !== "off" && view3d.supported()); } catch (e) { console.warn("3d", e); }
   const code = identify(g)?.code || "";
   // the alert reads where the English releases keep the opposing Pokémon
   const watchKind = { BPEE: "e", BPRE: "frlg", BPGE: "frlg", AXVE: "rs", AXPE: "rs" }[code];
@@ -792,18 +786,6 @@ function shinyAlert(mon, encounters) {
   try { navigator.vibrate?.([120, 80, 120, 80, 300]); } catch {}
 }
 
-// ---------- 3D view ----------
-function set3d(v) {
-  style3d = v === true ? "diorama" : v === false ? "off" : LABEL3D[v] ? v : "off";
-  try { localStorage.setItem("pl-3d", style3d); } catch {}
-  if (mode === "single" && view3d) {
-    const on = style3d !== "off";
-    if (on && !view3d.supported()) toast("3D view works in Pokémon Ruby, Sapphire, Emerald, FireRed and LeafGreen");
-    if (on) view3d.setStyle(style3d);
-    view3d.setEnabled(on && view3d.supported());
-  }
-  $("#view3dBtn").textContent = LABEL3D[style3d];
-}
 
 async function startLocalLink({ p1Game, p1Save, p2Game, p2Save, layout }) {
   if (p1Save === p2Save && p1Game === p2Game) { toast("Pick a different save for each player"); return false; }
@@ -855,7 +837,7 @@ async function quit(silent) {
     await sync(true);
   }
   mode = null; session = null;
-  view3d?.setEnabled(false); view3d?.game(null); shinyWatch?.stop(); gmem?.reset();
+  shinyWatch?.stop(); gmem?.reset();
   detachMainScreen();
   $("#sheet").hidden = true;
   if (!silent) { show("home"); refreshLists(); }
@@ -977,11 +959,9 @@ function openSheet() {
   const linked = mode !== "single" && mode !== "ds";
   $("#stateBlock").hidden = linked;
   $("#shaderRow").hidden = mode === "ds";
-  $("#view3dBtn").hidden = mode !== "single";
   const sc = mode === "single" && session?.game && shinyWatch?.counts(base(session.game));
   $("#shinyHunt").hidden = !sc || !sc.total;
   if (sc) $("#shinyHunt").textContent = `Shiny hunt: ${sc.since} encounter${sc.since === 1 ? "" : "s"} since the last shiny, ${sc.found} found so far (odds 1 in ${shinyBoosted.get(session.game) ? SHINY_ODDS : 8192})`;
-  $("#view3dBtn").textContent = LABEL3D[style3d];
   $("#sheetTitle").textContent = session?.title || "Menu";
   $("#muteBtn").textContent = muted ? "Sound off" : "Sound on";
   $("#sheetHint").textContent = linked
@@ -1010,7 +990,6 @@ function openSheet() {
 }
 $("#menuBtn").onclick = $("#dsMenuBtn").onclick = openSheet;
 $("#splitMenuBtn").onclick = openSheet;
-$("#view3dBtn").onclick = () => { set3d({ off: "diorama", diorama: "blocks", blocks: "off" }[style3d]); if (style3d !== "off" && view3d?.supported()) $("#sheet").hidden = true; };
 $("#sheetClose").onclick = () => ($("#sheet").hidden = true);
 $("#sheet").addEventListener("click", (e) => { if (e.target.id === "sheet") $("#sheet").hidden = true; });
 $("#muteBtn").onclick = () => { muted = !muted; if (mode === "ds") { try { dsFrame()?.DS?.setMuted(muted); } catch {} } else M.setVolume(muted ? 0 : 1); $("#muteBtn").textContent = muted ? "Sound off" : "Sound on"; };
