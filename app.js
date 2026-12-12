@@ -16,7 +16,7 @@ const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const BUTTONS = ["a", "b", "select", "start", "right", "left", "up", "down", "r", "l"];
 const GAMES = "/data/games/", SAVES = "/data/saves/", LINKDIR = "/data/link/";
-const VERSION = "2026.12.12-2";
+const VERSION = "2026.12.12-3";
 const PEER_PREFIX = "pocketlink-";
 // Optional self-hosted PeerJS server: ?peerserver=host:port (used for testing). Default is the free PeerJS cloud.
 const PEER_OPTS = (() => {
@@ -961,7 +961,7 @@ function openSheet() {
   $("#shaderRow").hidden = mode === "ds";
   const sc = mode === "single" && session?.game && shinyWatch?.counts(base(session.game));
   $("#shinyHunt").hidden = !sc || !sc.total;
-  if (sc) $("#shinyHunt").textContent = `Shiny hunt: ${sc.since} encounter${sc.since === 1 ? "" : "s"} since the last shiny, ${sc.found} found so far (odds 1 in ${shinyBoosted.get(session.game) ? SHINY_ODDS : 8192})`;
+  if (sc) $("#shinyHunt").textContent = `Shiny hunt: ${sc.since} encounter${sc.since === 1 ? "" : "s"} since the last shiny, ${sc.found} found so far (odds ${shinyBoosted.get(session.game) ? "about 1 in 1000" : "1 in 8192"})`;
   $("#sheetTitle").textContent = session?.title || "Menu";
   $("#muteBtn").textContent = muted ? "Sound off" : "Sound on";
   $("#sheetHint").textContent = linked

@@ -2,13 +2,13 @@
 //
 // 1. Better shiny odds, the same in every game: the games call a Pokémon shiny when
 //      trainer ID ^ secret ID ^ high half of personality ^ low half of personality < 8
-//    (1 in 8192). We raise the 8 to 32 (1 in 2048) in the copy of the game that runs, in memory only,
+//    (1 in 8192). We raise the 8 to 66 (about 1 in 1000) in the copy of the game that runs, in memory only,
 //    by finding every place the compiled game makes that comparison.
 // 2. Shiny alert: during play we watch the opposing Pokémon in battle and call out a shiny the moment
 //    it appears, with a count of encounters since the last one.
 
-export const SHINY_LIMIT = 32;   // 1 in 2048 (the games use 8: 1 in 8192)
-export const SHINY_ODDS = 65536 / SHINY_LIMIT;
+export const SHINY_LIMIT = 66;   // 1 in 993, about 1 in 1000 (the games use 8: 1 in 8192)
+export const SHINY_ODDS = Math.round(65536 / SHINY_LIMIT); // 993
 
 // Finds the shiny comparisons in the game's code (Thumb instructions) and raises them.
 // A comparison looks like: a few EORs and LSR #16s (the XOR of the halves), then CMP rN, #7

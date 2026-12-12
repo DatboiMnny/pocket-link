@@ -17,7 +17,7 @@ browser (IndexedDB) and never uploaded.
 ## Shinies
 
 For Pokémon Ruby, Sapphire, Emerald, FireRed and LeafGreen:
-- **Better shiny odds, the same in every game**: shinies are 1 in 2048 instead of 1 in 8192, always, so you and your friends play with the same odds. The game's own shiny check is raised in the copy that runs, in memory only, so your game file isn't changed. Because the check itself changes, a Pokémon you already have that was just short of shiny shows as shiny too.
+- **Better shiny odds, the same in every game**: shinies are about 1 in 1000 (1 in 993) instead of 1 in 8192, always, so you and your friends play with the same odds. The game's own shiny check is raised in the copy that runs, in memory only, so your game file isn't changed. Because the check itself changes, a Pokémon you already have that was just short of shiny shows as shiny too.
 - **Shiny alert**: when a shiny appears in battle you get a gold message with its name, a flash and a buzz, so you can't miss it. The Menu shows a shiny hunt count: encounters since your last shiny and how many you've found. English releases.
 
 ## World map and fast travel
