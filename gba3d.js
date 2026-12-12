@@ -148,6 +148,7 @@ class Bus {
     if (h === 3) return this.at.iwram + (a & 0x7FFF);
     return -1;
   }
+  b8(a) { const o = this.off(a); return o < 0 ? 0 : this.u8[o]; }
   u16(a) { const o = this.off(a); return o < 0 ? 0 : this.dv.getUint16(o, true); }
   u32(a) { const o = this.off(a); return o < 0 ? 0 : this.dv.getUint32(o, true); }
   s16(a) { const o = this.off(a); return o < 0 ? 0 : this.dv.getInt16(o, true); }
@@ -744,11 +745,36 @@ class Renderer {
 // ---------------------------------------------------------------------------------------------
 // 5. Putting it together.
 
+// Finds the GBA's memory for the game that's running, once per game, and hands out a reader.
+// Shared by the 3D view and the shiny alert.
+export function createGbaMemory(M) {
+  let bus = null, locating = null, gameId = 0, err = "", lastTry = -1e9, tries = 0;
+  return {
+    reset() { bus = null; gameId++; tries = 0; lastTry = -1e9; err = ""; },
+    // the reader, or null while it's still being found (searches twice a second at first, then less)
+    get() {
+      if (bus) return bus;
+      const now = performance.now();
+      if (!locating && now - lastTry > (tries < 8 ? 500 : 2000)) {
+        lastTry = now; tries++;
+        const id = gameId;
+        locating = locateRegions(M)
+          .then((at) => { if (id === gameId) { bus = new Bus(heapMemory(), at); err = ""; } })
+          .catch((e) => { err = String(e.message || e); })
+          .finally(() => { locating = null; });
+      }
+      return null;
+    },
+    get error() { return err; },
+    get tries() { return tries; },
+  };
+}
+
 const OBJ_SIZE = [[[8, 8], [16, 16], [32, 32], [64, 64]], [[16, 8], [32, 8], [32, 16], [64, 32]], [[8, 16], [8, 32], [16, 32], [32, 64]]];
 
-export function createView3D({ M, parent }) {
+export function createView3D({ mem, parent }) {
   let enabled = false, raf = 0, rom = null, gen = null, bus = null, at = null, renderer = null;
-  let locating = null, lastErr = "", fieldFrames = 0, offFrames = 0, shown = false, stats = {};
+  let lastErr = "", fieldFrames = 0, offFrames = 0, shown = false, stats = {};
   const dec = new Decoder();
   const canvas = document.createElement("canvas");
   canvas.id = "screen3d";
@@ -764,14 +790,6 @@ export function createView3D({ M, parent }) {
     shown = on; canvas.hidden = !on;
   }
 
-  async function locate() {
-    if (locating) return locating;
-    locating = (async () => {
-      try { at = await locateRegions(M); bus = new Bus(heapMemory(), at); gen = new Gen3(bus, rom); lastErr = ""; }
-      catch (e) { lastErr = String(e.message || e); at = null; }
-    })();
-    await locating; locating = null;
-  }
 
   function buildWindow(st, cbase) {
     const { map, bw, bh, cam, meta } = st;
@@ -957,12 +975,9 @@ export function createView3D({ M, parent }) {
   function frame() {
     raf = requestAnimationFrame(frame);
     if (!enabled || !rom?.kind) return show(false);
-    if (!at) {
-      // look for the game's memory: twice a second at first, then every couple of seconds
-      const t = (stats.tries = (stats.tries || 0) + 1);
-      if (!locating && t % (t < 240 ? 30 : 120) === 1) locate();
-      return show(false);
-    }
+    const b = mem.get();
+    if (!b) return show(false);
+    if (b !== bus) { bus = b; at = b.at; gen = new Gen3(bus, rom); }
     const t0 = performance.now();
     bus.refresh();
     const u8 = bus.u8;
@@ -1023,7 +1038,7 @@ export function createView3D({ M, parent }) {
     tune,
     attach() { if (!canvas.parentNode || canvas.parentNode !== parent()) parent().append(canvas); },
     debug() {
-      return { enabled, shown, kind: rom?.kind, code: rom?.code, regions: at, error: lastErr, hdr: gen?.hdr?.toString(16), backup: gen?.bk?.toString(16), ...stats };
+      return { enabled, shown, kind: rom?.kind, code: rom?.code, regions: at, error: lastErr || mem.error, tries: mem.tries, hdr: gen?.hdr?.toString(16), backup: gen?.bk?.toString(16), ...stats };
     },
   };
 }

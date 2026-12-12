@@ -7,7 +7,8 @@ import * as WORLD from "./world.js";
 import { createWorldMap } from "./worldmap.js";
 import { SPECIES } from "./species.js";
 import { initFriends } from "./friends.js";
-import { captureWasmMemory, createView3D } from "./gba3d.js";
+import { captureWasmMemory, createView3D, createGbaMemory } from "./gba3d.js";
+import { patchShinyOdds, createShinyWatch } from "./shiny.js";
 
 captureWasmMemory(); // must run before the emulator starts, so the 3D view can read the game
 
@@ -15,7 +16,7 @@ const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const BUTTONS = ["a", "b", "select", "start", "right", "left", "up", "down", "r", "l"];
 const GAMES = "/data/games/", SAVES = "/data/saves/", LINKDIR = "/data/link/";
-const VERSION = "2026.12.11-20";
+const VERSION = "2026.12.12-1";
 const PEER_PREFIX = "pocketlink-";
 // Optional self-hosted PeerJS server: ?peerserver=host:port (used for testing). Default is the free PeerJS cloud.
 const PEER_OPTS = (() => {
@@ -32,6 +33,9 @@ let muted = false;
 let session = null;    // current play session details
 let view3d = null;     // the 3D overworld view (single player, Gen 3 Pokémon)
 let want3d = localStorage.getItem("pl-3d") === "1";
+let gmem = null, shinyWatch = null; // the running game's memory (found once per game), the shiny alert
+let shiny2x = localStorage.getItem("pl-shiny2x") !== "0"; // double shiny odds (on unless turned off)
+const shinyBoosted = new Map(); // game -> whether its loaded copy has doubled odds
 
 // ---------- helpers ----------
 function toast(msg, ms = 2200) {
@@ -94,7 +98,9 @@ async function boot() {
     M.toggleInput(false); // we drive input ourselves (keyboard + touch), so text boxes keep working
     M.addCoreCallbacks({ saveDataUpdatedCallback: () => sync() });
     installShaders();
-    view3d = createView3D({ M, parent: () => $("#mainBezel") });
+    gmem = createGbaMemory(M);
+    view3d = createView3D({ mem: gmem, parent: () => $("#mainBezel") });
+    shinyWatch = createShinyWatch({ mem: gmem, onShiny: shinyAlert });
     msg.hidden = true;
     // ask the browser not to clear games/saves when space is low (Safari can otherwise evict unused sites)
     navigator.storage?.persist?.().catch(() => {});
@@ -111,7 +117,7 @@ async function boot() {
   refreshLists();
   $("#ver").textContent = "v" + VERSION;
   friends = initFriends(friendDeps());
-  window.__pl = { get wm() { return wm; }, get friends() { return friends; }, M, get mode() { return mode; }, startLocalLink, startSingle, startDS, quit, DSS, set3d, debug3d: () => view3d?.debug(), get view3d() { return view3d; } }; // handy for debugging
+  window.__pl = { get wm() { return wm; }, get friends() { return friends; }, M, get mode() { return mode; }, startLocalLink, startSingle, startDS, quit, DSS, set3d, debug3d: () => view3d?.debug(), get shinyWatch() { return shinyWatch; }, get gmem() { return gmem; }, get view3d() { return view3d; } }; // handy for debugging
 }
 
 // ---------- game recognition ----------
@@ -177,20 +183,41 @@ function renderNeed(games) {
 let mixOn = (() => { try { return localStorage.getItem("pl-mix") !== "0"; } catch { return true; } })();
 const mixedReady = new Map();
 let mixData = null;
+// The copy of a game we actually run: Gen 3 Pokémon get mixed regions and/or doubled shiny odds,
+// both applied in memory to a copy (the player's file is never changed).
 async function romPath(g) {
   const info = identify(g), v = info?.code?.slice(0, 3);
-  if (!mixOn || !["BPR", "BPG", "AXV", "AXP", "BPE"].includes(v)) return GAMES + g;
-  if (mixedReady.has(g)) return mixedReady.get(g);
-  try {
-    mixData ||= await (await fetch("mix/region-mix.json")).json();
-    const r = applyMix(M.FS.readFile(GAMES + g), mixData[v]);
-    if (!r.tables) { toast("Mixed regions doesn't recognise this copy, playing it unchanged", 3500); mixedReady.set(g, GAMES + g); return GAMES + g; }
+  const gen3 = ["BPR", "BPG", "AXV", "AXP", "BPE"].includes(v);
+  const doMix = mixOn && gen3, doShiny = shiny2x && gen3;
+  shinyBoosted.set(g, false);
+  if (!doMix && !doShiny) return GAMES + g;
+  const key = (doMix ? "mix" : "") + (doShiny ? "+shiny" : "");
+  const ready = mixedReady.get(g);
+  if (ready?.key === key) { shinyBoosted.set(g, ready.boosted); return ready.path; }
+  const orig = M.FS.readFile(GAMES + g);
+  let rom = orig, boosted = false;
+  if (doMix) {
+    try {
+      mixData ||= await (await fetch("mix/region-mix.json")).json();
+      const r = applyMix(rom, mixData[v]);
+      if (!r.tables) toast("Mixed regions doesn't recognise this copy, playing it unmixed", 3500);
+      else { rom = r.rom; console.log(`Mixed regions: ${r.tables} encounter tables changed, ${r.missing}/${r.patterns} patterns not found`); }
+    } catch (e) { console.warn(e); }
+  }
+  if (doShiny) {
+    const r = patchShinyOdds(rom);
+    if (r.sites) { rom = r.rom; boosted = true; console.log(`Shiny odds doubled: ${r.sites} checks changed`); }
+    else toast("Double shiny odds doesn't recognise this copy, keeping normal odds", 3500);
+  }
+  let path = GAMES + g;
+  if (rom !== orig) {
     try { M.FS.mkdir("/mixed"); } catch {}
-    M.FS.writeFile("/mixed/" + g, r.rom);
-    mixedReady.set(g, "/mixed/" + g);
-    console.log(`Mixed regions: ${r.tables} encounter tables changed, ${r.missing}/${r.patterns} patterns not found`);
-    return "/mixed/" + g;
-  } catch (e) { console.warn(e); return GAMES + g; }
+    M.FS.writeFile("/mixed/" + g, rom);
+    path = "/mixed/" + g;
+  }
+  mixedReady.set(g, { key, path, boosted });
+  shinyBoosted.set(g, boosted);
+  return path;
 }
 $("#mixToggle").checked = mixOn;
 $("#mixToggle").onchange = (e) => { mixOn = e.target.checked; try { localStorage.setItem("pl-mix", mixOn ? "1" : "0"); } catch {} toast(mixOn ? "Mixed regions on" : "Mixed regions off"); };
@@ -744,7 +771,30 @@ async function startSingle(g) {
   show("play");
   applyShader();
   startAutosync();
+  gmem?.reset();
   try { view3d?.game(M.FS.readFile(rp)); view3d?.setEnabled(want3d && view3d.supported()); } catch (e) { console.warn("3d", e); }
+  const code = identify(g)?.code || "";
+  // the alert reads where the English releases keep the opposing Pokémon
+  const watchKind = { BPEE: "e", BPRE: "frlg", BPGE: "frlg", AXVE: "rs", AXPE: "rs" }[code];
+  shinyWatch?.start(watchKind, base(g), shinyBoosted.get(g));
+  session.game = g;
+}
+
+// ---------- shinies ----------
+function shinyAlert(mon, encounters) {
+  const name = SPECIES[mon.species] || "Pokémon";
+  toast(`✨ A shiny ${name} appeared! ✨  (${encounters} encounter${encounters === 1 ? "" : "s"} since the last one)`, 7000);
+  $("#toast").classList.add("shiny");
+  clearTimeout(shinyAlert._t); shinyAlert._t = setTimeout(() => $("#toast").classList.remove("shiny"), 7000);
+  const bz = $("#mainBezel");
+  bz.classList.remove("shinyflash"); void bz.offsetWidth; bz.classList.add("shinyflash");
+  try { navigator.vibrate?.([120, 80, 120, 80, 300]); } catch {}
+}
+function setShiny2x(on) {
+  shiny2x = !!on;
+  try { localStorage.setItem("pl-shiny2x", shiny2x ? "1" : "0"); } catch {}
+  $("#shinyBtn").textContent = shiny2x ? "Double shiny odds on" : "Double shiny odds off";
+  if (mode) toast(shiny2x ? "Shiny odds 1 in 4096 from the next time you start a game" : "Normal shiny odds (1 in 8192) from the next time you start a game", 3500);
 }
 
 // ---------- 3D view ----------
@@ -808,7 +858,7 @@ async function quit(silent) {
     await sync(true);
   }
   mode = null; session = null;
-  view3d?.setEnabled(false); view3d?.game(null);
+  view3d?.setEnabled(false); view3d?.game(null); shinyWatch?.stop(); gmem?.reset();
   detachMainScreen();
   $("#sheet").hidden = true;
   if (!silent) { show("home"); refreshLists(); }
@@ -931,6 +981,11 @@ function openSheet() {
   $("#stateBlock").hidden = linked;
   $("#shaderRow").hidden = mode === "ds";
   $("#view3dBtn").hidden = mode !== "single";
+  $("#shinyBtn").hidden = mode === "ds" || mode === "guest";
+  $("#shinyBtn").textContent = shiny2x ? "Double shiny odds on" : "Double shiny odds off";
+  const sc = mode === "single" && session?.game && shinyWatch?.counts(base(session.game));
+  $("#shinyHunt").hidden = !sc || !sc.total;
+  if (sc) $("#shinyHunt").textContent = `Shiny hunt: ${sc.since} encounter${sc.since === 1 ? "" : "s"} since the last shiny, ${sc.found} found so far (odds 1 in ${shinyBoosted.get(session.game) ? 4096 : 8192})`;
   $("#view3dBtn").textContent = want3d ? "3D view on" : "3D view off";
   $("#sheetTitle").textContent = session?.title || "Menu";
   $("#muteBtn").textContent = muted ? "Sound off" : "Sound on";
@@ -960,6 +1015,7 @@ function openSheet() {
 }
 $("#menuBtn").onclick = $("#dsMenuBtn").onclick = openSheet;
 $("#splitMenuBtn").onclick = openSheet;
+$("#shinyBtn").onclick = () => setShiny2x(!shiny2x);
 $("#view3dBtn").onclick = () => { set3d(!want3d); if (want3d && view3d?.supported()) $("#sheet").hidden = true; };
 $("#sheetClose").onclick = () => ($("#sheet").hidden = true);
 $("#sheet").addEventListener("click", (e) => { if (e.target.id === "sheet") $("#sheet").hidden = true; });

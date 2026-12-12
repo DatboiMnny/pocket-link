@@ -23,6 +23,12 @@ In Pokémon Ruby, Sapphire, Emerald, FireRed and LeafGreen, **Menu → 3D view**
 - Text boxes and menus stay flat and sharp on top. Battles, full-screen menus and anything else that isn't the overworld switch back to the normal picture automatically.
 - Single player only. The setting is remembered. `gba3d.js` has the details: it finds the GBA's memory inside the emulator from a save-state snapshot, then rebuilds the scene in WebGL2.
 
+## Shinies
+
+For Pokémon Ruby, Sapphire, Emerald, FireRed and LeafGreen:
+- **Double shiny odds** (on by default, in the in-game Menu): shinies are 1 in 4096 instead of 1 in 8192. The game's own shiny check is raised in the copy that runs, in memory only, so your game file isn't changed. Takes effect the next time you start the game. Because the check itself changes, a Pokémon you already have that was just short of shiny will show as shiny too, and a friend with normal odds will see it as normal.
+- **Shiny alert**: when a shiny appears in battle you get a gold message with its name, a flash and a buzz, so you can't miss it. The Menu shows a shiny hunt count: encounters since your last shiny and how many you've found. English releases.
+
 ## World map and fast travel
 START opens a pixel-art world map with every region as an island: Kanto (with the Sevii Islands) joined to Johto, Hoenn, Sinnoh and Unova. Tap an island to zoom in, drag to look around, tap a town.
 - **Kanto and Hoenn** read your save: towns you can Fly to in the game light up, and a pin marks where you saved. Choose *Fly* and the app sets your save to continue at that town (the same "continue somewhere else" warp the games use after the Hall of Fame or a link-room save), then starts the game: pick CONTINUE and you're there. A copy of the save from before the trip is kept as `<game> (before fast travel).sav` in the save list.

@@ -493,3 +493,8 @@ html.playing body{background:#bdbab2}
 .fpop.in .wmcard,.fpop:not([hidden]) .wmcard{animation:wmcard .28s cubic-bezier(.2,.8,.2,1)}
 .fmon{float:right;margin:0 0 4px 8px}
 .fmon .fball{width:48px;height:48px}
+
+/* shiny alert */
+#toast.shiny{background:linear-gradient(90deg,#fff6c9,#ffe27a,#fff6c9);color:#3a2a00;border-color:#c99a00;font-weight:700;text-shadow:none}
+.bezel.shinyflash::after,.view.play .bezel.shinyflash::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:radial-gradient(circle at 50% 45%,rgba(255,245,180,.85),rgba(255,230,120,0) 60%);animation:shinyflash 1.6s ease-out forwards;z-index:3}
+@keyframes shinyflash{0%{opacity:0}12%{opacity:1}30%{opacity:.2}45%{opacity:.9}100%{opacity:0}}
