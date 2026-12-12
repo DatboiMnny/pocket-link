@@ -441,7 +441,7 @@ const m4 = {
 
 const VS_TERRAIN = `#version 300 es
 precision highp float; precision highp int;
-uniform sampler2D uH; uniform ivec2 uGrid; uniform mat4 uVP, uLight;
+uniform sampler2D uH; uniform ivec2 uGrid; uniform mat4 uVP, uLight; uniform float uK;
 out vec3 vW; out vec2 vUV; out vec4 vL; out vec3 vN; out float vAO;
 float H(int x, int y) { return texelFetch(uH, ivec2(clamp(x, 0, uGrid.x - 1), clamp(y, 0, uGrid.y - 1)), 0).r; }
 void main() {
@@ -449,9 +449,10 @@ void main() {
   vec2 hv = texelFetch(uH, ivec2(ix, iy), 0).rg;
   float h = hv.x; vAO = hv.y;
   float hx = (H(ix + 1, iy) - H(ix - 1, iy)) * .5, hy = (H(ix, iy + 1) - H(ix, iy - 1)) * .5;
-  vN = normalize(vec3(-hx, 1. + hy, -hy));
+  vN = normalize(vec3(-uK * hx, 1. + hy, -uK * hy));
   vec2 p = vec2(float(ix), float(iy)) + .5;
-  vec3 w = vec3(p.x, h, p.y + h);
+  // heights are stretched by uK so walls keep the game's proportions under the tilted camera
+  vec3 w = vec3(p.x, h * uK, p.y + h);
   vW = w; vUV = p / vec2(uGrid); vL = uLight * vec4(w, 1.);
   gl_Position = uVP * vec4(w, 1.);
 }`;
@@ -465,10 +466,11 @@ float shade(vec4 l, vec3 n) {
   for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) s += texture(uShadow, vec3(p.xy + vec2(i, j) * t * 1.5, p.z - bias));
   return s / 9.;
 }
+// Faithful lighting: sunlit flat ground keeps the game's exact colours; shade only darkens a little.
 vec3 light(vec3 c, vec3 n, float sh, float amb) {
-  float d = max(dot(n, uSun), 0.) * sh;
-  vec3 sky = vec3(.86, .92, 1.08), sun = vec3(1.06, .98, .86);
-  return c * (sky * amb + sun * d * (1.1 - amb));
+  float d = max(dot(n, uSun), 0.) / uSun.y;          // 1 for flat ground in the sun
+  float k = mix(amb, 1., clamp(d, 0., 1.) * sh);
+  return c * k;
 }`;
 const FS_TERRAIN = `#version 300 es
 precision highp float;
@@ -485,7 +487,7 @@ void main() {
   vec4 c = texture(uImg, uv);
   if (c.a < .5 || (c.a < .998 && (abs(n.x) > .9 || n.z < -.6))) discard;
   float sh = shade(vL, n);
-  o = vec4(light(c.rgb, n, sh, .58) * (1. - vAO * .5), 1.);
+  o = vec4(light(c.rgb, n, sh, .74) * (1. - vAO * .3), 1.);
 }`;
 const FS_DEPTH = `#version 300 es
 precision highp float;
@@ -524,7 +526,7 @@ in vec2 vUV; out vec4 o;
 const vec2 K[12] = vec2[](vec2(-.326,-.406),vec2(-.840,-.074),vec2(-.696,.457),vec2(-.203,.621),vec2(.962,-.195),vec2(.473,-.480),vec2(.519,.767),vec2(.185,-.893),vec2(.507,.064),vec2(.896,.412),vec2(-.322,-.933),vec2(-.792,-.598));
 void main() {
   float d = vUV.y - uFocus;
-  float r = smoothstep(.10, .48, abs(d) * (d > 0. ? 1.15 : 1.)) * uBlur;
+  float r = smoothstep(.30, .55, d) * uBlur;
   vec3 c = texture(uScene, vUV).rgb, acc = c, glow = vec3(0.);
   float wsum = 1.;
   for (int i = 0; i < 12; i++) {
@@ -534,14 +536,13 @@ void main() {
     glow += max(s - .72, 0.);
   }
   c = acc / wsum;
-  c += glow / 12. * .35;
+
   // far haze at the top of the view
-  c = mix(c, uFog, smoothstep(.55, 1.05, vUV.y) * .35);
+
   float l = dot(c, vec3(.299, .587, .114));
-  c = mix(vec3(l), c, 1.16);
-  c = (c - .5) * 1.04 + .5 + vec3(.012, .006, -.01);
+
   vec2 q = vUV - .5;
-  c *= 1. - dot(q, q) * .35;
+
   if (uFade.x > .5) c = mix(c, vec3(1.), uFade.z); else if (uFade.y > .5) c = mix(c, vec3(0.), uFade.z);
   o = vec4(clamp(c, 0., 1.), 1.);
 }`;
@@ -661,6 +662,7 @@ class Renderer {
     // camera: tilted down at the point under the middle of the GBA screen
     const T = [f.tx, 0, f.tz];
     const pitch = (f.pitch * Math.PI) / 180, D = f.dist;
+    this.k = f.k;
     const eye = [T[0], D * Math.sin(pitch), T[2] + D * Math.cos(pitch)];
     const proj = m4.persp((f.fov * Math.PI) / 180, w / h, 20, 2000);
     const VP = m4.mul(proj, m4.look(eye, T, [0, 1, 0]));
@@ -715,6 +717,7 @@ class Renderer {
     gl.useProgram(pr.p);
     gl.uniformMatrix4fv(pr.u.uVP, false, VP);
     gl.uniform2i(pr.u.uGrid, PW, PH);
+    gl.uniform1f(pr.u.uK, this.k);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.tImg); gl.uniform1i(pr.u.uImg, 0);
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this.tH); gl.uniform1i(pr.u.uH, 1);
     if (pr.u.uTex) gl.uniform2f(pr.u.uTex, 1 / PW, 1 / PH);
@@ -731,11 +734,11 @@ class Renderer {
     gl.bindVertexArray(this.vaoQ);
     // the ground under everything (seen through the gaps around trees and fences)
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.tGround); gl.uniform1i(pr.u.uImg, 0);
-    if (pr.u.uAmb) gl.uniform1f(pr.u.uAmb, 0.58);
+    if (pr.u.uAmb) gl.uniform1f(pr.u.uAmb, 0.74);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
     if (f.nSpr) {
       gl.bindTexture(gl.TEXTURE_2D, this.tSpr);
-      if (pr.u.uAmb) gl.uniform1f(pr.u.uAmb, 0.72);
+      if (pr.u.uAmb) gl.uniform1f(pr.u.uAmb, 0.85);
       gl.drawArrays(gl.TRIANGLES, 6, f.nSpr * 6);
     }
     gl.bindVertexArray(null);
@@ -893,7 +896,7 @@ export function createView3D({ mem, parent }) {
     return { wx0, wy0 };
   }
 
-  function buildSprites(oam, vram, disp, ox, oy) {
+  function buildSprites(oam, vram, disp, ox, oy, k) {
     // GBA sprite table -> textured cut-outs standing at their feet (+ a flat 2D layer for menus)
     const quads = [], pal = dec.pal, oneD = disp & 0x40;
     spr.fill(0);
@@ -946,7 +949,7 @@ export function createView3D({ mem, parent }) {
         // small flat things (shadows, ripples) lie on the ground
         q(X0, 0.35, Yb - h, X0 + w, 0.35, Yb - h, X0, 0.35, Yb, X0 + w, 0.35, Yb, u0, v0, u1, v1, 0, 1, 0);
       } else {
-        q(X0, h, zf, X0 + w, h, zf, X0, 0, zf, X0 + w, 0, zf, u0, v0, u1, v1, 0, 0.35, 1);
+        q(X0, h * k, zf, X0 + w, h * k, zf, X0, 0, zf, X0 + w, 0, zf, u0, v0, u1, v1, 0, 0.35, 1);
       }
       n++;
       sx += w; rowH = Math.max(rowH, h);
@@ -1001,7 +1004,10 @@ export function createView3D({ mem, parent }) {
     const { wx0, wy0 } = buildWindow(st, cbase);
     const ox = st.cam.x - wx0 * 16, oy = st.cam.y - wy0 * 16;
     over.fill(0);
-    const s = buildSprites(oam, vr, disp, ox, oy);
+    const cam = { pitch: 52, dist: 470, fov: 20, focus: 0.5, blur: 1.6, ...tune };
+    // the game draws heights at the same scale as the ground: undo the camera's tilt on them
+    cam.k = Math.tan((cam.pitch * Math.PI) / 180);
+    const s = buildSprites(oam, vr, disp, ox, oy, cam.k);
     const ovr = buildOverlay(io16, vr, disp) || s.overAny;
     if (ovr) renderer.upload(renderer.tOver, 240, 160, new Uint8Array(over.buffer));
     const g = (x, z) => [x * PW, -0.3, z * PH, x, z, 0, 1, 0];
@@ -1011,8 +1017,7 @@ export function createView3D({ mem, parent }) {
     const bld = io16[0x50 >> 1], ev = Math.min(16, io16[0x54 >> 1] & 31) / 16, eff = (bld >> 6) & 3;
     const fade = [eff === 2 ? 1 : 0, eff === 3 ? 1 : 0, eff >= 2 ? ev : 0];
     renderer.draw({
-      tx: ox + 120, tz: oy + 84, pitch: 47, dist: 330, fov: 30, focus: 0.47, blur: 3.2,
-      ...tune, quads, nSpr: s.n, overlay: ovr, fade,
+      tx: ox + 120, tz: oy + 84, ...cam, quads, nSpr: s.n, overlay: ovr, fade,
     });
     if (++fieldFrames > 1) show(true);
     stats = { ...stats, ms: +(performance.now() - t0).toFixed(1), cam: st.cam, win: [wx0, wy0], map: [st.bw, st.bh], sprites: s.n, overlay: ovr };

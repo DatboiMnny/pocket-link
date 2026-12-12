@@ -8,7 +8,7 @@ import { createWorldMap } from "./worldmap.js";
 import { SPECIES } from "./species.js";
 import { initFriends } from "./friends.js";
 import { captureWasmMemory, createView3D, createGbaMemory } from "./gba3d.js";
-import { patchShinyOdds, createShinyWatch } from "./shiny.js";
+import { patchShinyOdds, createShinyWatch, SHINY_ODDS } from "./shiny.js";
 
 captureWasmMemory(); // must run before the emulator starts, so the 3D view can read the game
 
@@ -34,8 +34,7 @@ let session = null;    // current play session details
 let view3d = null;     // the 3D overworld view (single player, Gen 3 Pokémon)
 let want3d = localStorage.getItem("pl-3d") === "1";
 let gmem = null, shinyWatch = null; // the running game's memory (found once per game), the shiny alert
-let shiny2x = localStorage.getItem("pl-shiny2x") !== "0"; // double shiny odds (on unless turned off)
-const shinyBoosted = new Map(); // game -> whether its loaded copy has doubled odds
+const shinyBoosted = new Map(); // game -> whether its loaded copy has the better shiny odds
 
 // ---------- helpers ----------
 function toast(msg, ms = 2200) {
@@ -183,12 +182,12 @@ function renderNeed(games) {
 let mixOn = (() => { try { return localStorage.getItem("pl-mix") !== "0"; } catch { return true; } })();
 const mixedReady = new Map();
 let mixData = null;
-// The copy of a game we actually run: Gen 3 Pokémon get mixed regions and/or doubled shiny odds,
+// The copy of a game we actually run: Gen 3 Pokémon get mixed regions and the better shiny odds,
 // both applied in memory to a copy (the player's file is never changed).
 async function romPath(g) {
   const info = identify(g), v = info?.code?.slice(0, 3);
   const gen3 = ["BPR", "BPG", "AXV", "AXP", "BPE"].includes(v);
-  const doMix = mixOn && gen3, doShiny = shiny2x && gen3;
+  const doMix = mixOn && gen3, doShiny = gen3;
   shinyBoosted.set(g, false);
   if (!doMix && !doShiny) return GAMES + g;
   const key = (doMix ? "mix" : "") + (doShiny ? "+shiny" : "");
@@ -206,8 +205,8 @@ async function romPath(g) {
   }
   if (doShiny) {
     const r = patchShinyOdds(rom);
-    if (r.sites) { rom = r.rom; boosted = true; console.log(`Shiny odds doubled: ${r.sites} checks changed`); }
-    else toast("Double shiny odds doesn't recognise this copy, keeping normal odds", 3500);
+    if (r.sites) { rom = r.rom; boosted = true; console.log(`Shiny odds 1 in ${SHINY_ODDS}: ${r.sites} checks changed`); }
+    else toast("Couldn't change the shiny odds in this copy, it has the normal 1 in 8192", 3500);
   }
   let path = GAMES + g;
   if (rom !== orig) {
@@ -790,12 +789,6 @@ function shinyAlert(mon, encounters) {
   bz.classList.remove("shinyflash"); void bz.offsetWidth; bz.classList.add("shinyflash");
   try { navigator.vibrate?.([120, 80, 120, 80, 300]); } catch {}
 }
-function setShiny2x(on) {
-  shiny2x = !!on;
-  try { localStorage.setItem("pl-shiny2x", shiny2x ? "1" : "0"); } catch {}
-  $("#shinyBtn").textContent = shiny2x ? "Double shiny odds on" : "Double shiny odds off";
-  if (mode) toast(shiny2x ? "Shiny odds 1 in 4096 from the next time you start a game" : "Normal shiny odds (1 in 8192) from the next time you start a game", 3500);
-}
 
 // ---------- 3D view ----------
 function set3d(on) {
@@ -981,11 +974,9 @@ function openSheet() {
   $("#stateBlock").hidden = linked;
   $("#shaderRow").hidden = mode === "ds";
   $("#view3dBtn").hidden = mode !== "single";
-  $("#shinyBtn").hidden = mode === "ds" || mode === "guest";
-  $("#shinyBtn").textContent = shiny2x ? "Double shiny odds on" : "Double shiny odds off";
   const sc = mode === "single" && session?.game && shinyWatch?.counts(base(session.game));
   $("#shinyHunt").hidden = !sc || !sc.total;
-  if (sc) $("#shinyHunt").textContent = `Shiny hunt: ${sc.since} encounter${sc.since === 1 ? "" : "s"} since the last shiny, ${sc.found} found so far (odds 1 in ${shinyBoosted.get(session.game) ? 4096 : 8192})`;
+  if (sc) $("#shinyHunt").textContent = `Shiny hunt: ${sc.since} encounter${sc.since === 1 ? "" : "s"} since the last shiny, ${sc.found} found so far (odds 1 in ${shinyBoosted.get(session.game) ? SHINY_ODDS : 8192})`;
   $("#view3dBtn").textContent = want3d ? "3D view on" : "3D view off";
   $("#sheetTitle").textContent = session?.title || "Menu";
   $("#muteBtn").textContent = muted ? "Sound off" : "Sound on";
@@ -1015,7 +1006,6 @@ function openSheet() {
 }
 $("#menuBtn").onclick = $("#dsMenuBtn").onclick = openSheet;
 $("#splitMenuBtn").onclick = openSheet;
-$("#shinyBtn").onclick = () => setShiny2x(!shiny2x);
 $("#view3dBtn").onclick = () => { set3d(!want3d); if (want3d && view3d?.supported()) $("#sheet").hidden = true; };
 $("#sheetClose").onclick = () => ($("#sheet").hidden = true);
 $("#sheet").addEventListener("click", (e) => { if (e.target.id === "sheet") $("#sheet").hidden = true; });

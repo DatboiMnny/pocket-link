@@ -16,17 +16,17 @@ browser (IndexedDB) and never uploaded.
 
 ## 3D view
 
-In Pokémon Ruby, Sapphire, Emerald, FireRed and LeafGreen, **Menu → 3D view** redraws the overworld as a small 3D diorama while you play, using the game's own pixel art:
+In Pokémon Ruby, Sapphire, Emerald, FireRed and LeafGreen, **Menu → 3D view** redraws the overworld in 3D while you play, using the game's own pixel art and colours. It keeps the game's look and proportions (the same area of the map, sizes and colours as the normal picture) and adds depth:
 - It reads the running game each frame: the map, its tile graphics and palettes, the camera, and the sprites. Nothing is pre-made, so it works on every map, indoors too, and follows doors, animations and fades.
 - Buildings stand up with their walls at the front and rounded hipped roofs. Trees become round bushes on trunks, fences and posts are cut-outs, and water sits a little lower than the ground.
-- People and Pokémon stand as upright cut-outs. A low sun casts soft shadows, the ground darkens a little around tall things, and the top and bottom of the view blur like a photo of a model.
+- People and Pokémon stand as upright cut-outs. A sun casts soft shadows, the ground darkens a little around tall things, and the far edge of the view blurs slightly.
 - Text boxes and menus stay flat and sharp on top. Battles, full-screen menus and anything else that isn't the overworld switch back to the normal picture automatically.
 - Single player only. The setting is remembered. `gba3d.js` has the details: it finds the GBA's memory inside the emulator from a save-state snapshot, then rebuilds the scene in WebGL2.
 
 ## Shinies
 
 For Pokémon Ruby, Sapphire, Emerald, FireRed and LeafGreen:
-- **Double shiny odds** (on by default, in the in-game Menu): shinies are 1 in 4096 instead of 1 in 8192. The game's own shiny check is raised in the copy that runs, in memory only, so your game file isn't changed. Takes effect the next time you start the game. Because the check itself changes, a Pokémon you already have that was just short of shiny will show as shiny too, and a friend with normal odds will see it as normal.
+- **Better shiny odds, the same in every game**: shinies are 1 in 2048 instead of 1 in 8192, always, so you and your friends play with the same odds. The game's own shiny check is raised in the copy that runs, in memory only, so your game file isn't changed. Because the check itself changes, a Pokémon you already have that was just short of shiny shows as shiny too.
 - **Shiny alert**: when a shiny appears in battle you get a gold message with its name, a flash and a buzz, so you can't miss it. The Menu shows a shiny hunt count: encounters since your last shiny and how many you've found. English releases.
 
 ## World map and fast travel

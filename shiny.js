@@ -1,13 +1,14 @@
 // Shiny help for the Gen 3 Pokémon games (Ruby, Sapphire, Emerald, FireRed, LeafGreen).
 //
-// 1. Double shiny odds: the games call a Pokémon shiny when
+// 1. Better shiny odds, the same in every game: the games call a Pokémon shiny when
 //      trainer ID ^ secret ID ^ high half of personality ^ low half of personality < 8
-//    (1 in 8192). We raise the 8 to 16 (1 in 4096) in the player's copy of the game, in memory only,
+//    (1 in 8192). We raise the 8 to 32 (1 in 2048) in the copy of the game that runs, in memory only,
 //    by finding every place the compiled game makes that comparison.
 // 2. Shiny alert: during play we watch the opposing Pokémon in battle and call out a shiny the moment
 //    it appears, with a count of encounters since the last one.
 
-export const SHINY_LIMIT = 16;   // 1 in 4096 (the games use 8: 1 in 8192)
+export const SHINY_LIMIT = 32;   // 1 in 2048 (the games use 8: 1 in 8192)
+export const SHINY_ODDS = 65536 / SHINY_LIMIT;
 
 // Finds the shiny comparisons in the game's code (Thumb instructions) and raises them.
 // A comparison looks like: a few EORs and LSR #16s (the XOR of the halves), then CMP rN, #7
