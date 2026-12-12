@@ -340,7 +340,7 @@ const isDoorBeh = (b, kind) => b === 0x60 || b === 0x69 || (kind !== "frlg" && (
 function analyzeMap(st, decoder) {
   const { map, bw, bh, meta } = st;
   const n = bw * bh;
-  const kind = new Uint8Array(n), base = new Int16Array(n), height = new Uint8Array(n), cut = new Uint8Array(n);
+  const kind = new Uint8Array(n), base = new Int16Array(n), top = new Int16Array(n), height = new Uint8Array(n), cut = new Uint8Array(n), facade = new Uint8Array(n);
   const S = new Uint8Array(n), crown = new Uint8Array(n), anyTop = new Uint8Array(n);
   for (let i = 0; i < n; i++) {
     const v = map[i], m = v & 0x3FF, col = (v >> 10) & 3, el = v >> 12;
@@ -370,13 +370,13 @@ function analyzeMap(st, decoder) {
       const W = k < len ? Math.max(1, Math.min(k, 3)) : len >= 4 ? 2 : 1;
       for (let r = s; r <= e; r++) {
         const i = r * bw + x;
-        kind[i] = r > e - W ? 1 : 2; base[i] = e; height[i] = W * 16;
+        kind[i] = r > e - W ? 1 : 2; base[i] = e; top[i] = s; height[i] = W * 16; facade[i] = W;
         // trees, fences, posts: things drawn over plain ground get cut out of it
         cut[i] = anyTop[i] && groundSig.has(bsig(map[i] & 0x3FF)) ? 1 : 0;
       }
     }
   }
-  return { kind, base, height, cut };
+  return { kind, base, top, height, cut, facade };
 }
 
 // Decodes tiles from video memory into 16x16 RGBA metatile images (cached per frame).
@@ -505,7 +505,7 @@ out vec2 vUV; out vec4 vL; out vec3 vN; out vec3 vW;
 void main() { vUV = aT; vN = aN; vW = aP; vL = uLight * vec4(aP, 1.); gl_Position = uVP * vec4(aP, 1.); }`;
 const FS_QUAD3 = `#version 300 es
 precision highp float;
-uniform sampler2D uImg; uniform float uAmb;
+uniform sampler2D uImg; uniform float uAmb; uniform vec3 uEye; uniform vec2 uFogR;
 in vec2 vUV; in vec4 vL; in vec3 vN; in vec3 vW;
 out vec4 o;
 ${FS_LIT}
@@ -513,7 +513,10 @@ void main() {
   vec4 c = texture(uImg, vUV);
   if (c.a < .5) discard;
   vec3 n = normalize(vN);
-  o = vec4(light(c.rgb, n, shade(vL, n), uAmb), 1.);
+  vec3 col = light(c.rgb, n, shade(vL, n), uAmb);
+  // distance haze (block mode looks far ahead)
+  float f = smoothstep(uFogR.x, uFogR.y, length(vW - uEye));
+  o = vec4(mix(col, vec3(.86, .93, .98), f), 1.);
 }`;
 const VS_SCREEN = `#version 300 es
 precision highp float;
@@ -627,6 +630,12 @@ class Renderer {
       gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 32, off);
     }
     gl.bindVertexArray(null);
+    this.vaoB = gl.createVertexArray();
+    gl.bindVertexArray(this.vaoB);
+    this.bb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, this.bb);
+    for (const [loc, size, off] of [[0, 3, 0], [1, 2, 12], [2, 3, 20]]) { gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 32, off); }
+    gl.bindVertexArray(null);
+    this.nBlock = 0;
     this.vaoS = gl.createVertexArray();
     this.fbScene = null;
   }
@@ -664,7 +673,9 @@ class Renderer {
     const pitch = (f.pitch * Math.PI) / 180, D = f.dist;
     this.k = f.k;
     const eye = [T[0], D * Math.sin(pitch), T[2] + D * Math.cos(pitch)];
-    const proj = m4.persp((f.fov * Math.PI) / 180, w / h, 20, 2000);
+    this.eye = eye; this.fogR = f.fogR || [1e5, 2e5]; this.blocks = !!f.blocks;
+    if (f.blockMesh) { gl.bindBuffer(gl.ARRAY_BUFFER, this.bb); gl.bufferData(gl.ARRAY_BUFFER, f.blockMesh, gl.STATIC_DRAW); this.nBlock = f.blockMesh.length / 8; }
+    const proj = m4.persp((f.fov * Math.PI) / 180, w / h, f.near || 20, 2000);
     const VP = m4.mul(proj, m4.look(eye, T, [0, 1, 0]));
     const LE = [T[0] + SUN[0] * 700, SUN[1] * 700, T[2] + SUN[2] * 700];
     const LVP = m4.mul(m4.ortho(-300, 300, -300, 300, 100, 1500), m4.look(LE, T, [0, 1, 0]));
@@ -674,14 +685,14 @@ class Renderer {
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbShadow);
     gl.viewport(0, 0, 2048, 2048);
     gl.clear(gl.DEPTH_BUFFER_BIT);
-    this.terrain(this.pTD, LVP, LVP);
+    if (!this.blocks) this.terrain(this.pTD, LVP, LVP);
     this.quads(this.pQD, LVP, LVP, f);
     // pass 2: the scene
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbScene);
     gl.viewport(0, 0, w, h);
     gl.clearColor(FOG[0], FOG[1], FOG[2], 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    this.terrain(this.pT, VP, LVP);
+    if (!this.blocks) this.terrain(this.pT, VP, LVP);
     this.quads(this.pQ, VP, LVP, f);
     // pass 3: blur, glow, colour, fades
     gl.disable(gl.DEPTH_TEST);
@@ -731,6 +742,15 @@ class Renderer {
     gl.useProgram(pr.p);
     gl.uniformMatrix4fv(pr.u.uVP, false, VP);
     if (pr === this.pQ) this.bindLit(pr, LVP); else if (pr.u.uLight) gl.uniformMatrix4fv(pr.u.uLight, false, LVP);
+    if (pr.u.uEye) gl.uniform3fv(pr.u.uEye, this.eye);
+    if (pr.u.uFogR) gl.uniform2fv(pr.u.uFogR, this.fogR);
+    // block mode: the map's buildings and trees as textured blocks and cut-outs
+    if (this.blocks && this.nBlock) {
+      gl.bindVertexArray(this.vaoB);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.tImg); gl.uniform1i(pr.u.uImg, 0);
+      if (pr.u.uAmb) gl.uniform1f(pr.u.uAmb, 0.74);
+      gl.drawArrays(gl.TRIANGLES, 0, this.nBlock);
+    }
     gl.bindVertexArray(this.vaoQ);
     // the ground under everything (seen through the gaps around trees and fences)
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.tGround); gl.uniform1i(pr.u.uImg, 0);
@@ -787,6 +807,7 @@ export function createView3D({ mem, parent }) {
   const spr = new Uint32Array(512 * 256), over = new Uint32Array(240 * 160);
   let anal = null, analKey = "", lastWin = "";
   const tune = {}; // camera overrides for testing: pitch, dist, fov, focus, blur
+  let style = "diorama"; // or "blocks"
 
   function show(on) {
     if (on === shown) return;
@@ -809,14 +830,17 @@ export function createView3D({ mem, parent }) {
           const j = y * 16 + x, tp = t[j], bp = b[j] || (normal ? dec.under[j] : 0) || dec.pal[0];
           // cut-out pixels are marked with alpha 254 so the shader doesn't stretch them into walls
           img[row + x] = cut ? (tp ? (tp & 0xFFFFFF) | 0xFE000000 : 0) : tp || bp;
-          ground[row + x] = bp;
+          // the ground layer: the full picture on open ground, the bottom layer under buildings and trees
+          ground[row + x] = k === 0 || k === 3 ? tp || bp : bp;
         }
       }
     }
     // heights change only when we move a cell or the map changes
-    const wkey = wx0 + "," + wy0 + "," + key;
+    const wkey = wx0 + "," + wy0 + "," + key + "," + style;
+    let blockMesh = null;
     if (wkey !== lastWin) {
       lastWin = wkey;
+      if (style === "blocks") blockMesh = buildBlocks(st, wx0, wy0);
       for (let cy = 0; cy < GH; cy++) for (let cx = 0; cx < GW; cx++) {
         const bx = Math.min(bw - 1, Math.max(0, wx0 + cx)), by = Math.min(bh - 1, Math.max(0, wy0 + cy));
         const i = by * bw + bx, k = anal.kind[i], H = anal.height[i], e = anal.base[i];
@@ -893,7 +917,56 @@ export function createView3D({ mem, parent }) {
     }
     renderer.upload(renderer.tImg, PW, PH, new Uint8Array(img.buffer));
     renderer.upload(renderer.tGround, PW, PH, new Uint8Array(ground.buffer));
-    return { wx0, wy0 };
+    return { wx0, wy0, blockMesh };
+  }
+
+  // Block mode: every building, wall and cliff in the map becomes a textured block (gabled roof on
+  // houses), and trees, fences and posts become stand-up cut-outs. Built from the map, so it works anywhere.
+  function buildBlocks(st, wx0, wy0) {
+    const { bw, bh } = st, out = [];
+    const V = (p, n) => out.push(p[0], p[1], p[2], p[3] / PW, p[4] / PH, n[0], n[1], n[2]);
+    // p = [x, y, z, image x, image y]; quad corners a (top-left), b (top-right), c (bottom-left), d (bottom-right)
+    const Q = (a, b, c, d, n) => { for (const p of [a, b, c, c, b, d]) V(p, n); };
+    const nrm = (v) => { const l = Math.hypot(...v); return v.map((x) => x / l); };
+    for (let cx = 0; cx < GW; cx++) for (let cy = 0; cy < GH; cy++) {
+      const bx = wx0 + cx, by = wy0 + cy;
+      if (bx < 0 || by < 0 || bx >= bw || by >= bh) continue;
+      const i = by * bw + bx, k = anal.kind[i];
+      if ((k !== 1 && k !== 2) || anal.base[i] !== by) continue;   // one piece per column run, built from its bottom cell
+      const e = by, sTop = anal.top[i], W = anal.facade[i], len = e - sTop + 1, R = len - W, H = W * 16;
+      const X0 = cx * 16, X1 = X0 + 16;
+      const row = (r) => (r - wy0) * 16;
+      const zf = row(e + 1), vfT = row(e - W + 1), vfB = row(e + 1), vrT = row(sTop);
+      if (anal.cut[i]) {
+        const hh = len * 16, z = zf - 3;
+        Q([X0, hh, z, X0, vrT], [X1, hh, z, X1, vrT], [X0, 0, z, X0, vfB], [X1, 0, z, X1, vfB], [0, 0.35, 1]);
+        continue;
+      }
+      const zb = R > 0 ? row(sTop) + H : zf - 8;
+      // front wall
+      Q([X0, H, zf, X0, vfT], [X1, H, zf, X1, vfT], [X0, 0, zf, X0, vfB], [X1, 0, zf, X1, vfB], [0, 0, 1]);
+      let Hr = H, zm = zf, vm = vfT;
+      if (R >= 2 && H >= 32) {
+        // gabled roof with its ridge running left to right
+        zm = (zb + zf) / 2; Hr = H + Math.min(14, (zf - zb) * 0.35); vm = (vrT + vfT) / 2;
+        Q([X0, Hr, zm, X0, vm], [X1, Hr, zm, X1, vm], [X0, H, zf, X0, vfT], [X1, H, zf, X1, vfT], nrm([0, zf - zm, Hr - H]));
+        Q([X0, H, zb, X0, vrT], [X1, H, zb, X1, vrT], [X0, Hr, zm, X0, vm], [X1, Hr, zm, X1, vm], nrm([0, zm - zb, -(Hr - H)]));
+      } else if (R >= 1) {
+        Q([X0, H, zb, X0, vrT], [X1, H, zb, X1, vrT], [X0, H, zf, X0, vfT], [X1, H, zf, X1, vfT], [0, 1, 0]);
+      } else {
+        Q([X0, H, zb, X0, vfT], [X1, H, zb, X1, vfT], [X0, H, zf, X0, vfT + 1], [X1, H, zf, X1, vfT + 1], [0, 1, 0]);
+      }
+      // side walls where the block ends, coloured from its edge
+      for (const [x, u, nx, nb] of [[X0, X0 + 0.5, -1, bx - 1], [X1, X1 - 0.5, 1, bx + 1]]) {
+        const j = by * bw + nb;
+        if (nb >= 0 && nb < bw && anal.kind[j] && anal.base[j] === e && anal.top[j] === sTop && !anal.cut[j]) continue;
+        Q([x, H, zb, u, vfT], [x, H, zf, u, vfT], [x, 0, zb, u, vfB], [x, 0, zf, u, vfB], [nx, 0, 0]);
+        if (Hr > H) for (const p of [[x, H, zb, u, vrT], [x, Hr, zm, u, vm], [x, H, zf, u, vfT]]) V(p, [nx, 0, 0]);
+      }
+      // the back, for shadows
+      Q([X1, H, zb, X1, vrT], [X0, H, zb, X0, vrT], [X1, 0, zb, X1, vrT], [X0, 0, zb, X0, vrT], [0, 0, -1]);
+    }
+    return new Float32Array(out);
   }
 
   function buildSprites(oam, vram, disp, ox, oy, k) {
@@ -1001,12 +1074,16 @@ export function createView3D({ mem, parent }) {
     for (let i = 0; i < st.map.length; i++) h = (Math.imul(h, 31) + st.map[i]) | 0;
     const key = gen.metaKey + ":" + h;
     if (key !== analKey) { anal = analyzeMap(st, dec); analKey = key; }
-    const { wx0, wy0 } = buildWindow(st, cbase);
+    const { wx0, wy0, blockMesh } = buildWindow(st, cbase);
     const ox = st.cam.x - wx0 * 16, oy = st.cam.y - wy0 * 16;
     over.fill(0);
-    const cam = { pitch: 52, dist: 470, fov: 20, focus: 0.5, blur: 1.6, ...tune };
-    // the game draws heights at the same scale as the ground: undo the camera's tilt on them
-    cam.k = Math.tan((cam.pitch * Math.PI) / 180);
+    const blocks = style === "blocks";
+    // diorama: high camera, heights stretched to undo its tilt (the game draws heights at ground scale);
+    // blocks: a close camera following just behind the player, real heights, haze in the distance
+    const cam = blocks
+      ? { pitch: 30, dist: 215, fov: 50, focus: 0.5, blur: 0, near: 6, fogR: [250, 440], ahead: 22, ...tune }
+      : { pitch: 52, dist: 470, fov: 20, focus: 0.5, blur: 1.6, ahead: 0, ...tune };
+    cam.k = blocks ? 1 : Math.tan((cam.pitch * Math.PI) / 180);
     const s = buildSprites(oam, vr, disp, ox, oy, cam.k);
     const ovr = buildOverlay(io16, vr, disp) || s.overAny;
     if (ovr) renderer.upload(renderer.tOver, 240, 160, new Uint8Array(over.buffer));
@@ -1017,7 +1094,7 @@ export function createView3D({ mem, parent }) {
     const bld = io16[0x50 >> 1], ev = Math.min(16, io16[0x54 >> 1] & 31) / 16, eff = (bld >> 6) & 3;
     const fade = [eff === 2 ? 1 : 0, eff === 3 ? 1 : 0, eff >= 2 ? ev : 0];
     renderer.draw({
-      tx: ox + 120, tz: oy + 84, ...cam, quads, nSpr: s.n, overlay: ovr, fade,
+      tx: ox + 120, tz: oy + 84 - cam.ahead, ...cam, blocks, blockMesh, quads, nSpr: s.n, overlay: ovr, fade,
     });
     if (++fieldFrames > 1) show(true);
     stats = { ...stats, ms: +(performance.now() - t0).toFixed(1), cam: st.cam, win: [wx0, wy0], map: [st.bw, st.bh], sprites: s.n, overlay: ovr };
@@ -1041,6 +1118,8 @@ export function createView3D({ mem, parent }) {
       if (enabled && !canvas.parentNode) parent().append(canvas);
     },
     tune,
+    get style() { return style; },
+    setStyle(s) { style = s === "blocks" ? "blocks" : "diorama"; lastWin = ""; },
     attach() { if (!canvas.parentNode || canvas.parentNode !== parent()) parent().append(canvas); },
     debug() {
       return { enabled, shown, kind: rom?.kind, code: rom?.code, regions: at, error: lastErr || mem.error, tries: mem.tries, hdr: gen?.hdr?.toString(16), backup: gen?.bk?.toString(16), ...stats };

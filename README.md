@@ -16,7 +16,11 @@ browser (IndexedDB) and never uploaded.
 
 ## 3D view
 
-In Pokémon Ruby, Sapphire, Emerald, FireRed and LeafGreen, **Menu → 3D view** redraws the overworld in 3D while you play, using the game's own pixel art and colours. It keeps the game's look and proportions (the same area of the map, sizes and colours as the normal picture) and adds depth:
+In Pokémon Ruby, Sapphire, Emerald, FireRed and LeafGreen, **Menu → 3D view** redraws the overworld in 3D while you play, using the game's own pixel art and colours. Tap the button to switch between two styles:
+- **Diorama**: a high camera that keeps the game's look and proportions (the same area of the map, sizes and colours as the normal picture) and adds depth.
+- **Blocks**: a close camera just behind your character, looking ahead into a block world: buildings, walls and cliffs become solid textured blocks (houses get gabled roofs), trees, fences and posts stand up as cut-outs, and the distance fades into haze.
+
+Both are built from the running game every frame:
 - It reads the running game each frame: the map, its tile graphics and palettes, the camera, and the sprites. Nothing is pre-made, so it works on every map, indoors too, and follows doors, animations and fades.
 - Buildings stand up with their walls at the front and rounded hipped roofs. Trees become round bushes on trunks, fences and posts are cut-outs, and water sits a little lower than the ground.
 - People and Pokémon stand as upright cut-outs. A sun casts soft shadows, the ground darkens a little around tall things, and the far edge of the view blurs slightly.

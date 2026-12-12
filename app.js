@@ -32,7 +32,9 @@ let ff = 1;
 let muted = false;
 let session = null;    // current play session details
 let view3d = null;     // the 3D overworld view (single player, Gen 3 Pokémon)
-let want3d = localStorage.getItem("pl-3d") === "1";
+// 3D view: "off", "diorama" (high camera, keeps the game's look) or "blocks" (close camera, block world)
+let style3d = { "1": "diorama", diorama: "diorama", blocks: "blocks" }[localStorage.getItem("pl-3d")] || "off";
+const LABEL3D = { off: "3D view: off", diorama: "3D view: diorama", blocks: "3D view: blocks" };
 let gmem = null, shinyWatch = null; // the running game's memory (found once per game), the shiny alert
 const shinyBoosted = new Map(); // game -> whether its loaded copy has the better shiny odds
 
@@ -771,7 +773,7 @@ async function startSingle(g) {
   applyShader();
   startAutosync();
   gmem?.reset();
-  try { view3d?.game(M.FS.readFile(rp)); view3d?.setEnabled(want3d && view3d.supported()); } catch (e) { console.warn("3d", e); }
+  try { view3d?.game(M.FS.readFile(rp)); if (style3d !== "off") view3d?.setStyle(style3d); view3d?.setEnabled(style3d !== "off" && view3d.supported()); } catch (e) { console.warn("3d", e); }
   const code = identify(g)?.code || "";
   // the alert reads where the English releases keep the opposing Pokémon
   const watchKind = { BPEE: "e", BPRE: "frlg", BPGE: "frlg", AXVE: "rs", AXPE: "rs" }[code];
@@ -791,14 +793,16 @@ function shinyAlert(mon, encounters) {
 }
 
 // ---------- 3D view ----------
-function set3d(on) {
-  want3d = !!on;
-  try { localStorage.setItem("pl-3d", want3d ? "1" : "0"); } catch {}
+function set3d(v) {
+  style3d = v === true ? "diorama" : v === false ? "off" : LABEL3D[v] ? v : "off";
+  try { localStorage.setItem("pl-3d", style3d); } catch {}
   if (mode === "single" && view3d) {
-    if (want3d && !view3d.supported()) toast("3D view works in Pokémon Ruby, Sapphire, Emerald, FireRed and LeafGreen");
-    view3d.setEnabled(want3d && view3d.supported());
+    const on = style3d !== "off";
+    if (on && !view3d.supported()) toast("3D view works in Pokémon Ruby, Sapphire, Emerald, FireRed and LeafGreen");
+    if (on) view3d.setStyle(style3d);
+    view3d.setEnabled(on && view3d.supported());
   }
-  $("#view3dBtn").textContent = want3d ? "3D view on" : "3D view off";
+  $("#view3dBtn").textContent = LABEL3D[style3d];
 }
 
 async function startLocalLink({ p1Game, p1Save, p2Game, p2Save, layout }) {
@@ -977,7 +981,7 @@ function openSheet() {
   const sc = mode === "single" && session?.game && shinyWatch?.counts(base(session.game));
   $("#shinyHunt").hidden = !sc || !sc.total;
   if (sc) $("#shinyHunt").textContent = `Shiny hunt: ${sc.since} encounter${sc.since === 1 ? "" : "s"} since the last shiny, ${sc.found} found so far (odds 1 in ${shinyBoosted.get(session.game) ? SHINY_ODDS : 8192})`;
-  $("#view3dBtn").textContent = want3d ? "3D view on" : "3D view off";
+  $("#view3dBtn").textContent = LABEL3D[style3d];
   $("#sheetTitle").textContent = session?.title || "Menu";
   $("#muteBtn").textContent = muted ? "Sound off" : "Sound on";
   $("#sheetHint").textContent = linked
@@ -1006,7 +1010,7 @@ function openSheet() {
 }
 $("#menuBtn").onclick = $("#dsMenuBtn").onclick = openSheet;
 $("#splitMenuBtn").onclick = openSheet;
-$("#view3dBtn").onclick = () => { set3d(!want3d); if (want3d && view3d?.supported()) $("#sheet").hidden = true; };
+$("#view3dBtn").onclick = () => { set3d({ off: "diorama", diorama: "blocks", blocks: "off" }[style3d]); if (style3d !== "off" && view3d?.supported()) $("#sheet").hidden = true; };
 $("#sheetClose").onclick = () => ($("#sheet").hidden = true);
 $("#sheet").addEventListener("click", (e) => { if (e.target.id === "sheet") $("#sheet").hidden = true; });
 $("#muteBtn").onclick = () => { muted = !muted; if (mode === "ds") { try { dsFrame()?.DS?.setMuted(muted); } catch {} } else M.setVolume(muted ? 0 : 1); $("#muteBtn").textContent = muted ? "Sound off" : "Sound on"; };
