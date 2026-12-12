@@ -35,6 +35,13 @@ The Friends button on the home screen opens a trainer card with your name (read 
 - **Trade** and **Battle** send an invite. Your phone opens an online link room with your game; when your friend taps YES, they join it automatically as Player 2 with their own save for that region (or a fresh one). Then both of you go to the Cable Club on the 2nd floor of any Pokémon Center. Pokémon only change hands through the game's own trades: nothing is copied into a save.
 - There's no server of our own: the app listens on a PeerJS id made from your friend code while it's open (`friends.js`), and friends talk directly over WebRTC. Friends, codes and names stay in this browser's storage.
 
+## Play together
+
+When you and a friend are both online and playing the same game (FireRed/LeafGreen, Ruby/Sapphire, or Emerald), each of you sees the other's character walking around on the same map, with their name over their head. Each phone reads its own player's map, position and sprite from the game's memory and sends it to friends; nothing else is shared.
+- When a friend is on your map, a bar shows their name with **Battle** and **Trade** buttons. These open the usual link cable from your last save, so save in the game first, then meet on the 2nd floor of a Pokémon Center.
+- You can turn it off in Friends ("Play together").
+- Works with the English releases. Friends are drawn on top of the game, so they show over tall grass and menus.
+
 ## Nintendo DS (Johto, Sinnoh, Unova)
 Add a `.nds` file (or a zip with one) and Pokémon HeartGold/SoulSilver show up as **Johto**, Diamond/Pearl/Platinum as **Sinnoh**, Black/White/Black 2/White 2 as **Unova** (other DS games appear under "Other games").
 - DS games run in `ds.html`, a frame with [EmulatorJS](https://emulatorjs.org) and the DeSmuME 2015 core (`vendor/emulatorjs/`). The frame is only loaded while a DS game runs, so its memory is freed when you quit.

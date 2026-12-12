@@ -11,7 +11,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="style.css?v=2026.12.12-3">
+<link rel="stylesheet" href="style.css?v=2026.12.12-4">
 <!-- GitHub Pages can't send the headers the emulator's threads need; this service worker adds them. -->
 <script src="coi-serviceworker.js"></script>
 </head>
@@ -103,7 +103,8 @@
       <div class="fadd"><input id="fAddCode" maxlength="9" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="FRIEND CODE"><button class="wm-opt primary" id="fAddBtn">Add</button></div>
     </div>
     <div class="fbox" id="fRequestsBox" hidden><b class="wm-h">Friend requests</b><ul class="flist" id="fRequests"></ul></div>
-    <div class="fbox"><b class="wm-h">Friends</b><p class="wm-say small">Friends show as online while they have Pocket Link open. Trade and Battle open a link cable between you: then both go to the 2nd floor of a Pokémon Center.</p><ul class="flist" id="fList"></ul></div>
+    <div class="fbox"><b class="wm-h">Friends</b><p class="wm-say small">Friends show as online while they have Pocket Link open. Trade and Battle open a link cable between you: then both go to the 2nd floor of a Pokémon Center.</p><ul class="flist" id="fList"></ul>
+      <label class="fsw ftog"><input type="checkbox" id="fTogether" checked> Play together: friends in the same game see me walking around (FireRed/LeafGreen, Ruby/Sapphire, Emerald)</label></div>
     <div class="fbox">
       <b class="wm-h">My team</b>
       <div class="fteamhead"><select id="fTeamRegion"></select><label class="fsw"><input type="checkbox" id="fShare"> Friends can see it</label></div>
@@ -186,7 +187,7 @@
       <span id="playTitle" class="ptitle"></span>
       <button class="btn small" id="ffBtn">1×</button>
     </div>
-    <div class="screenwrap"><div class="bezel" id="mainBezel"></div></div>
+    <div class="screenwrap"><div class="bezel" id="mainBezel"><div id="nearBar" class="nearbar" hidden></div></div></div>
     <div class="pad" id="mainPad"></div>
   </section>
 
@@ -273,6 +274,6 @@
 <div id="fWait" class="fpop" hidden role="dialog" aria-live="polite"><div class="wmcard"><b class="wm-h">Link cable</b><p class="wm-say"></p><div class="wm-btns"><button class="wm-opt" id="fWaitCancel">Cancel</button></div></div></div>
 <div id="toast" class="toast" hidden></div>
 </div>
-<script type="module" src="app.js?v=2026.12.12-3"></script>
+<script type="module" src="app.js?v=2026.12.12-4"></script>
 </body>
 </html>

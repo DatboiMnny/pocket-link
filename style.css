@@ -497,3 +497,14 @@ html.playing body{background:#bdbab2}
 #toast.shiny{background:linear-gradient(90deg,#fff6c9,#ffe27a,#fff6c9);color:#3a2a00;border-color:#c99a00;font-weight:700;text-shadow:none}
 .bezel.shinyflash::after,.view.play .bezel.shinyflash::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:radial-gradient(circle at 50% 45%,rgba(255,245,180,.85),rgba(255,230,120,0) 60%);animation:shinyflash 1.6s ease-out forwards;z-index:3}
 @keyframes shinyflash{0%{opacity:0}12%{opacity:1}30%{opacity:.2}45%{opacity:.9}100%{opacity:0}}
+
+/* play together: friends' characters drawn over the game, and who's here */
+.bezel #ghosts,.view.play .bezel #ghosts{position:absolute;display:block;background:transparent;box-shadow:none;border-radius:0;pointer-events:none;z-index:2}
+.nearbar{position:absolute;left:50%;top:6px;transform:translateX(-50%);z-index:4;display:flex;flex-direction:column;gap:4px;max-width:calc(100% - 16px)}
+.nearbar .near{display:flex;align-items:center;gap:6px;padding:4px 4px 4px 10px;border-radius:999px;background:rgba(20,22,30,.82);color:#fff;font:600 12px/1 system-ui,sans-serif;box-shadow:0 2px 8px rgba(0,0,0,.35);white-space:nowrap;animation:nearin .25s ease-out}
+.nearbar .near b{overflow:hidden;text-overflow:ellipsis;max-width:9em}
+.nearbar .near button{border:0;border-radius:999px;padding:5px 9px;font:700 11px/1 system-ui,sans-serif;background:#f05030;color:#fff;cursor:pointer}
+.nearbar .near button.alt{background:#3b82f6}
+@keyframes nearin{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
+.ftog{margin-top:10px;font-size:17px;line-height:1.15;align-items:flex-start}
+.ftog input{flex:none;margin-top:2px}

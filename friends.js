@@ -109,6 +109,7 @@ export function initFriends(D) {
       return;
     }
     if (!f) return; // everything else only from friends
+    if (m.t === "where" || m.t === "look" || m.t === "needlook") { if (data.together !== false) D.onTogether?.(code, f.name, m); return; }
     if (m.t === "invite") {
       const kind = m.kind === "battle" ? "battle" : "trade", region = String(m.region || ""), room = clean(m.room).slice(0, 6);
       if (room.length !== 6) return;
@@ -158,7 +159,7 @@ export function initFriends(D) {
 
   // ---------- invites ----------
   let pending = null;
-  async function invite(code, kind) {
+  async function invite(code, kind, preferGame) {
     const f = friend(code);
     if (!f) return;
     if (!conns.get(code)?.open) return toast(`${f.name} isn't online right now`, 3000);
@@ -173,6 +174,8 @@ export function initFriends(D) {
       if (!send(code, { t: "invite", id, kind, region: r.id, game: r.game, room })) { D.cancelHost(); closeWaiting(); return toast(`${f.name} went offline`); }
       waitingText(`Invite sent! Waiting for ${f.name}…`);
     };
+    const pick = preferGame && regs.find((r) => r.g === preferGame);
+    if (pick) return go(pick);
     if (regs.length === 1) return go(regs[0]);
     popup({ title: kind === "battle" ? "Battle where?" : "Trade where?", text: "Pick the game you'll play. Your friend joins on the same game.",
       options: regs.map((r) => [`${r.id} · ${r.game}`, () => go(r), "primary"]).concat([["Cancel", () => {}]]) });
@@ -303,6 +306,8 @@ export function initFriends(D) {
 
   $("#fAddBtn").onclick = () => { addByCode($("#fAddCode").value); $("#fAddCode").value = ""; };
   $("#fAddCode").onkeydown = (e) => { if (e.key === "Enter") $("#fAddBtn").click(); };
+  $("#fTogether").checked = data.together !== false;
+  $("#fTogether").onchange = () => { data.together = $("#fTogether").checked; save(); };
   $("#fShare").onchange = () => { data.share = $("#fShare").checked; save(); broadcast(hello()); render(); };
   $("#fTeamRegion").onchange = () => { data.teamRegion = $("#fTeamRegion").value; save(); broadcast(hello()); render(); };
   $("#fRename").onclick = () => {
@@ -330,5 +335,10 @@ export function initFriends(D) {
   if (data.friends.length) start();
   document.addEventListener("visibilitychange", () => { if (!document.hidden && fpeer) { if (fpeer.disconnected) try { fpeer.reconnect(); } catch {} poll(); } });
 
-  return { open, render, refresh: () => { broadcast(hello()); render(); }, get code() { return data.me.code; } };
+  // play together (together.js): position updates go to every online friend, only while you allow it
+  const net = {
+    broadcast(m) { if (data.together !== false) broadcast(m); },
+    send(code, m) { if (data.together !== false && friend(code)) send(code, m); },
+  };
+  return { open, render, net, invite, popup, start, refresh: () => { broadcast(hello()); render(); }, get code() { return data.me.code; } };
 }

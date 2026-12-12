@@ -9,6 +9,7 @@ import { SPECIES } from "./species.js";
 import { initFriends } from "./friends.js";
 import { captureWasmMemory, createGbaMemory } from "./gbamem.js";
 import { patchShinyOdds, createShinyWatch, SHINY_ODDS } from "./shiny.js";
+import { createTogether } from "./together.js";
 
 captureWasmMemory(); // must run before the emulator starts, so the shiny alert can read the game
 
@@ -16,7 +17,7 @@ const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const BUTTONS = ["a", "b", "select", "start", "right", "left", "up", "down", "r", "l"];
 const GAMES = "/data/games/", SAVES = "/data/saves/", LINKDIR = "/data/link/";
-const VERSION = "2026.12.12-3";
+const VERSION = "2026.12.12-4";
 const PEER_PREFIX = "pocketlink-";
 // Optional self-hosted PeerJS server: ?peerserver=host:port (used for testing). Default is the free PeerJS cloud.
 const PEER_OPTS = (() => {
@@ -31,7 +32,7 @@ let mode = null;       // null | 'single' | 'turns' | 'split' | 'host' | 'guest'
 let ff = 1;
 let muted = false;
 let session = null;    // current play session details
-let gmem = null, shinyWatch = null; // the running game's memory (found once per game), the shiny alert
+let gmem = null, shinyWatch = null, together = null; // the running game's memory (found once per game), the shiny alert
 const shinyBoosted = new Map(); // game -> whether its loaded copy has the better shiny odds
 
 // ---------- helpers ----------
@@ -113,7 +114,8 @@ async function boot() {
   refreshLists();
   $("#ver").textContent = "v" + VERSION;
   friends = initFriends(friendDeps());
-  window.__pl = { get wm() { return wm; }, get friends() { return friends; }, M, get mode() { return mode; }, startLocalLink, startSingle, startDS, quit, DSS, get shinyWatch() { return shinyWatch; }, get gmem() { return gmem; } }; // handy for debugging
+  together = createTogether({ getBus: () => gmem?.get() || null, net: friends.net, $, onNear: showNear });
+  window.__pl = { get wm() { return wm; }, get friends() { return friends; }, M, get mode() { return mode; }, startLocalLink, startSingle, startDS, quit, DSS, get shinyWatch() { return shinyWatch; }, get gmem() { return gmem; }, get together() { return together; } }; // handy for debugging
 }
 
 // ---------- game recognition ----------
@@ -773,6 +775,31 @@ async function startSingle(g) {
   const watchKind = { BPEE: "e", BPRE: "frlg", BPGE: "frlg", AXVE: "rs", AXPE: "rs" }[code];
   shinyWatch?.start(watchKind, base(g), shinyBoosted.get(g));
   session.game = g;
+  together?.start(watchKind); // friends in the same game see each other
+}
+
+// ---------- play together ----------
+// Friends on the same map as you: their name, with Battle and Trade buttons.
+let nearShown = new Set();
+function showNear(list) {
+  const bar = $("#nearBar");
+  bar.replaceChildren();
+  for (const f of list) {
+    const row = document.createElement("div"); row.className = "near";
+    const b = document.createElement("b"); b.textContent = f.name;
+    const mk = (label, kind, cls) => { const x = document.createElement("button"); x.textContent = label; if (cls) x.className = cls; x.onclick = () => askLink(f, kind); return x; };
+    row.append(b, mk("Battle", "battle"), mk("Trade", "trade", "alt"));
+    bar.append(row);
+    if (!nearShown.has(f.code)) toast(`${f.name} is here with you!`, 3000);
+  }
+  nearShown = new Set(list.map((f) => f.code));
+  bar.hidden = !list.length;
+}
+function askLink(f, kind) {
+  const g = session?.game;
+  friends.popup({ title: kind === "battle" ? `Battle ${f.name}?` : `Trade with ${f.name}?`,
+    text: "This opens a link cable between you, starting from your last save, so SAVE in the game first. Then both go to the 2nd floor of a Pokémon Center.",
+    options: [[kind === "battle" ? "Battle!" : "Trade!", () => friends.invite(f.code, kind, g), "primary"], ["Not yet", () => {}]] });
 }
 
 // ---------- shinies ----------
@@ -837,7 +864,7 @@ async function quit(silent) {
     await sync(true);
   }
   mode = null; session = null;
-  shinyWatch?.stop(); gmem?.reset();
+  shinyWatch?.stop(); together?.stop(); gmem?.reset();
   detachMainScreen();
   $("#sheet").hidden = true;
   if (!silent) { show("home"); refreshLists(); }
@@ -1064,6 +1091,7 @@ function friendDeps() {
     },
     cancelHost() { netClose(); hostState = null; },
     onLinkStatus(fn) { linkStatusHook = fn; },
+    onTogether: (code, name, m) => together?.onMessage(code, name, m),
     badge(t) { $("#friendsBadge").textContent = t; $("#friendsBadge").hidden = !t; },
   };
 }
