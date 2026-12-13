@@ -51,6 +51,13 @@ export const putGame = (name, bytes) => {
   const rec = { name, ...h, size: bytes.length, blob: new Blob([bytes], { type: "application/octet-stream" }) };
   return tx("games", "readwrite", (s) => s.put(rec, name)).then(() => ({ name, ...h, size: bytes.length }));
 };
+// stores a game built on the phone (e.g. a patched ROM hack) straight from a Blob
+export async function putGameBlob(name, blob) {
+  const h = readHeader(new Uint8Array(await blob.slice(0, 0x200).arrayBuffer()));
+  const rec = { name, ...h, size: blob.size, blob };
+  await tx("games", "readwrite", (s) => s.put(rec, name));
+  return { name, ...h, size: blob.size };
+}
 export const getGameBlob = (name) => tx("games", "readonly", (s) => s.get(name)).then((r) => r?.blob || null);
 export const deleteGame = (name) => tx("games", "readwrite", (s) => s.delete(name));
 

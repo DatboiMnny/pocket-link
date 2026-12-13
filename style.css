@@ -573,3 +573,11 @@ html.playing body{background:#bdbab2}
   #play.full .pad .SEL{left:max(3%,env(safe-area-inset-left))}#play.full .pad .STA{left:auto;right:max(3%,env(safe-area-inset-right))}
   #play.full #zoomBtn{display:none}
 }
+
+/* Boundless Black 2 button on the home screen */
+.bb2btn{display:flex;align-items:center;gap:14px;width:100%;margin:0 0 18px;padding:14px 16px;text-align:left;cursor:pointer;background:linear-gradient(135deg,#1d2230,#2d3446);color:#e8ecf4;
+  border:4px solid #283028;border-radius:8px;box-shadow:inset 0 0 0 3px #1d2230,inset 0 0 0 6px #d4a63a,0 4px 0 var(--ink)}
+.bb2btn:active{transform:translateY(4px);box-shadow:inset 0 0 0 3px #1d2230,inset 0 0 0 6px #d4a63a,0 0 0 var(--ink)}
+.bb2btn b{display:block;font:400 25px/1 var(--crtfont);letter-spacing:.04em;text-transform:uppercase;color:#f3d27a}
+.bb2btn small{display:block;font:400 18px/1.1 var(--crtfont);color:#b9c1d4;margin-top:2px}
+.bb2mark{flex:none;display:grid;place-items:center;width:44px;height:44px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#4a5470,#141824);border:3px solid #d4a63a;font:700 15px/1 var(--mono);color:#f3d27a}

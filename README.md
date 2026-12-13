@@ -50,6 +50,12 @@ Add a `.nds` file (or a zip with one) and Pokémon HeartGold/SoulSilver show up 
 - Menu: 4 save-state slots, fast forward, sound, export save. Import a `.sav`/`.dsv` under Save files and pick the DS game.
 - Not on DS: link cable, Mixed regions, screen effects.
 
+## Boundless Black 2
+
+The **Play Boundless Black 2** button on the home screen sets up the fan-made Black 2 hack. Pocket Link doesn't include it or download it: you pick your own clean US Pokémon Black 2 (.nds, or the one already added) and the hack's patch file from its official release (.xdelta, .bps or .ips, or a .zip with one inside). The phone applies the patch (`patch.js`, with an .xz decoder in `xz.js` for xdelta's default compression) and keeps the result as "Boundless Black 2", separate from normal Black 2. The patch's checksums catch a wrong or modified game file.
+- The first time, a warning lists what doesn't work with it: Friends features, the link cable, shiny odds and alerts, the world map and fast travel, mixed regions, screen effects and full-screen controls.
+- It runs on the DS player, so older phones may be slow, and building it needs a phone with enough free memory.
+
 ## Mixed regions
 On by default (switch under Your games). When FireRed, LeafGreen, Ruby, Sapphire or Emerald starts, the app rewrites the wild encounter tables of an in-memory copy so each Kanto game has both Kanto versions' wild Pokémon and each Hoenn game has all three Hoenn versions'. The game file and saves are never changed. Table data comes from the public pret decompilations (`mix/region-mix.json`, generator logic in `mix.js` comments). A few Emerald-only areas (e.g. Artisan Cave, Desert Underpass) have no Ruby/Sapphire equivalent, so Ditto, Smeargle, Wooper, Quagsire, Remoraid and Octillery still need Emerald or a trade.
 

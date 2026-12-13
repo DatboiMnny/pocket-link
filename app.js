@@ -10,6 +10,7 @@ import { initFriends } from "./friends.js";
 import { captureWasmMemory, createGbaMemory } from "./gbamem.js";
 import { patchShinyOdds, createShinyWatch, SHINY_ODDS } from "./shiny.js";
 import { createTogether } from "./together.js";
+import { applyPatch, patchKind, PatchError } from "./patch.js";
 
 captureWasmMemory(); // must run before the emulator starts, so the shiny alert can read the game
 
@@ -17,7 +18,7 @@ const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const BUTTONS = ["a", "b", "select", "start", "right", "left", "up", "down", "r", "l"];
 const GAMES = "/data/games/", SAVES = "/data/saves/", LINKDIR = "/data/link/";
-const VERSION = "2026.12.13-1";
+const VERSION = "2026.12.13-2";
 const PEER_PREFIX = "pocketlink-";
 // Optional self-hosted PeerJS server: ?peerserver=host:port (used for testing). Default is the free PeerJS cloud.
 const PEER_OPTS = (() => {
@@ -141,11 +142,14 @@ const KNOWN_DS = {
 };
 const LANG = { E: "English", P: "English (EU)", J: "Japanese", F: "French", D: "German", S: "Spanish", I: "Italian" };
 const idCache = new Map();
+const BB2 = "Boundless Black 2.nds"; // the fan game, built on the phone from your own Black 2 and its patch
 function identify(g) {
   if (idCache.has(g)) return idCache.get(g);
   let info = null;
   try {
-    if (dsGames.has(g)) {
+    if (g === BB2 && dsGames.has(g)) {
+      info = { name: "Boundless Black 2", code: dsGames.get(g).code || "", ds: true, hack: true };
+    } else if (dsGames.has(g)) {
       const code = dsGames.get(g).code || "", k = KNOWN_DS[code.slice(0, 3)];
       info = k ? { ...k, code, ds: true, lang: LANG[code[3]] || code[3] } : { code, ds: true };
     } else if (/\.gba$/i.test(g)) {
@@ -395,6 +399,7 @@ $$("[data-home]").forEach((b) => (b.onclick = () => show("home")));
 
 // ---------- library ----------
 function refreshLists() {
+  try { bb2Render(); } catch {}
   if (!M) return;
   const gba = ls(GAMES).sort(), games = allGames().sort();
   const gl = $("#gameList");
@@ -496,7 +501,7 @@ function fillSaveSelect(sel, saves, id) {
 }));
 
 // Pull the game out of a .zip (stored or deflate) using the browser's own decompressor.
-async function unzipGame(bytes) {
+async function unzipGame(bytes, want = (n) => /\.(gba|gbc|gb|nds)$/i.test(n)) {
   const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let eocd = -1;
   for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 65557); i--) if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
@@ -510,7 +515,7 @@ async function unzipGame(bytes) {
     const local = dv.getUint32(p + 42, true);
     const name = new TextDecoder().decode(bytes.subarray(p + 46, p + 46 + nlen));
     p += 46 + nlen + xlen + clen;
-    if (!/\.(gba|gbc|gb|nds)$/i.test(name) || name.startsWith("__MACOSX")) continue;
+    if (!want(name) || name.startsWith("__MACOSX")) continue;
     const start = local + 30 + dv.getUint16(local + 26, true) + dv.getUint16(local + 28, true);
     const data = bytes.subarray(start, start + csize);
     if (method === 0) return { name: name.split("/").pop(), bytes: new Uint8Array(data) };
@@ -875,6 +880,87 @@ async function quit(silent) {
   detachMainScreen();
   $("#sheet").hidden = true;
   if (!silent) { show("home"); refreshLists(); }
+}
+
+// ---------- Boundless Black 2 (fan game) ----------
+// Pocket Link doesn't include it: the player adds their own Black 2 and the hack's patch file,
+// and the game is built here and kept like any other DS game.
+const bb2 = { src: null, srcName: "", patch: null, patchName: "", busy: false };
+function bb2Seen() { try { return localStorage.getItem("pl-bb2-warned") === "1"; } catch { return false; } }
+$("#bb2Btn").onclick = () => {
+  if (!M) return toast("Still starting up. Try again in a moment.", 3000);
+  if (!bb2Seen()) { $("#bb2Warn").hidden = false; return; }
+  bb2Go();
+};
+$("#bb2WarnOk").onclick = () => { $("#bb2Warn").hidden = true; try { localStorage.setItem("pl-bb2-warned", "1"); } catch {} bb2Go(); };
+function bb2Go() {
+  if (dsGames.has(BB2)) return startDS(BB2);
+  show("bb2"); bb2Render();
+}
+const black2s = () => [...dsGames.entries()].filter(([n, m]) => n !== BB2 && (m.code || "").startsWith("IRE"));
+function bb2Render() {
+  $("#bb2Sub").textContent = dsGames.has(BB2) ? "Continue your adventure" : "Fan-made Black 2 with Johto. Set up once with your own game";
+  if (!$("#bb2")) return;
+  const have = black2s();
+  $("#bb2UseHave").hidden = !have.length || !!bb2.src;
+  $("#bb2SrcInfo").textContent = bb2.src ? "✓ " + bb2.srcName : "A clean, unmodified US copy (.nds), backed up from a cartridge you own.";
+  $("#bb2PatchInfo").textContent = bb2.patch ? "✓ " + bb2.patchName : "From Boundless Black 2's official release: a .xdelta, .bps or .ips file.";
+  $("#bb2Build").disabled = !bb2.src || !bb2.patch || bb2.busy;
+}
+async function bb2SetSource(blob, name) {
+  const head = new Uint8Array(await blob.slice(0, 0x400).arrayBuffer());
+  if (!DSS.looksLikeDS(head)) return toast("That isn't a DS game file (.nds).", 4000);
+  const { code } = DSS.readHeader(head);
+  if (!code.startsWith("IRE")) return toast(code.startsWith("IRD") ? "That's White 2. Boundless needs Pokémon Black 2." : "That isn't Pokémon Black 2.", 4000);
+  bb2.src = blob; bb2.srcName = name + (code === "IREO" ? " (US)" : "");
+  if (code !== "IREO") toast("This Black 2 isn't the US version. The patch will tell you if it doesn't fit.", 5000);
+  bb2Render();
+}
+$("#bb2UseHave").onclick = async () => {
+  const [name] = black2s()[0] || [];
+  const blob = name && (await DSS.getGameBlob(name));
+  if (!blob) return toast("Couldn't find that game on this phone");
+  bb2SetSource(blob, pretty(name));
+};
+$("#bb2PickSrc").onclick = () => $("#bb2SrcInput").click();
+$("#bb2SrcInput").onchange = (e) => { const f = e.target.files?.[0]; if (f) bb2SetSource(f, f.name); setTimeout(() => (e.target.value = ""), 0); };
+$("#bb2PickPatch").onclick = () => $("#bb2PatchInput").click();
+$("#bb2PatchInput").onchange = async (e) => {
+  const f = e.target.files?.[0];
+  if (!f) return;
+  let bytes = await readFile(f);
+  e.target.value = "";
+  if (sniff(bytes) === "zip") { try { bytes = await unzipPatch(bytes); } catch { return toast("Couldn't find a patch file in that zip. Unzip it and pick the .xdelta inside.", 5000); } }
+  if (!patchKind(bytes)) return toast("That isn't a patch file Pocket Link can read (.xdelta, .bps or .ips).", 4500);
+  bb2.patch = bytes; bb2.patchName = f.name;
+  bb2Render();
+};
+$("#bb2Build").onclick = async () => {
+  if (bb2.busy) return;
+  bb2.busy = true; bb2Render();
+  const say = (t) => ($("#bb2Status").textContent = t);
+  try {
+    say("Building… 0%");
+    const out = await applyPatch(bb2.patch, bb2.src, (f) => say(`Building… ${Math.floor(f * 100)}%`));
+    const head = new Uint8Array(await out.slice(0, 0x400).arrayBuffer());
+    if (!DSS.looksLikeDS(head)) throw new PatchError("The result isn't a DS game. Check you picked the right patch.");
+    say("Saving it on this phone…");
+    const meta = await DSS.putGameBlob(BB2, out);
+    dsGames.set(BB2, meta); idCache.delete(BB2);
+    bb2.src = bb2.patch = null; bb2.srcName = bb2.patchName = "";
+    refreshLists();
+    say("Done! Boundless Black 2 is ready.");
+    bb2.busy = false; bb2Render();
+    startDS(BB2);
+  } catch (e) {
+    console.error(e);
+    say(e instanceof PatchError ? e.message : "Couldn't build the game: " + (e?.message || e) + (/memory|allocation/i.test(e?.message) ? " (the phone ran out of memory)" : ""));
+  } finally { bb2.busy = false; bb2Render(); }
+};
+// patches often come zipped: take the first .xdelta/.bps/.ips inside
+async function unzipPatch(bytes) {
+  const { bytes: b } = await unzipGame(bytes, (n) => /\.(xdelta|vcdiff|bps|ips)$/i.test(n));
+  return b;
 }
 
 // ---------- Nintendo DS (EmulatorJS + DeSmuME in ds.html) ----------

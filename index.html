@@ -11,7 +11,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="style.css?v=2026.12.13-1">
+<link rel="stylesheet" href="style.css?v=2026.12.13-2">
 <!-- GitHub Pages can't send the headers the emulator's threads need; this service worker adds them. -->
 <script src="coi-serviceworker.js"></script>
 </head>
@@ -30,6 +30,8 @@
     <button class="startbtn" id="startBtn"><span>START</span><small id="startSub">Open the world map</small></button>
 
     <button class="friendsbtn" id="friendsBtn"><span class="fball-lg"></span><span><b>Friends</b><small>Add friends, show off your team, trade and battle</small></span><em id="friendsBadge" hidden></em></button>
+
+    <button class="bb2btn" id="bb2Btn"><span class="bb2mark">B2</span><span><b>Play Boundless Black 2</b><small id="bb2Sub">Fan-made Black 2 with Johto. Set up once with your own game</small></span></button>
 
     <div class="glass card">
       <div class="card-head"><h2>Link cable</h2></div>
@@ -109,6 +111,30 @@
       <b class="wm-h">My team</b>
       <div class="fteamhead"><select id="fTeamRegion"></select><label class="fsw"><input type="checkbox" id="fShare"> Friends can see it</label></div>
       <ul class="flist" id="fTeam"></ul>
+    </div>
+  </section>
+
+  <!-- ===== Boundless Black 2 setup ===== -->
+  <section id="bb2" class="view">
+    <header class="top"><button class="btn icon" data-home>‹</button><h1>Boundless Black 2</h1></header>
+    <div class="glass card">
+      <p class="hint">Boundless Black 2 is a fan-made version of Pokémon Black 2 that adds Johto and Pokémon from every generation. Pocket Link doesn't include it. You add your own Black 2 and the hack's patch file, and your phone builds the game. You only do this once.</p>
+    </div>
+    <div class="glass card">
+      <h2>1. Your Pokémon Black 2</h2>
+      <p class="hint" id="bb2SrcInfo">A clean, unmodified US copy (.nds), backed up from a cartridge you own.</p>
+      <div class="row"><button class="btn" id="bb2UseHave" hidden>Use the Black 2 on this phone</button><button class="btn" id="bb2PickSrc">Choose file</button></div>
+      <input type="file" id="bb2SrcInput" hidden>
+    </div>
+    <div class="glass card">
+      <h2>2. The patch file</h2>
+      <p class="hint" id="bb2PatchInfo">From Boundless Black 2's official release: a .xdelta, .bps or .ips file.</p>
+      <div class="row"><button class="btn" id="bb2PickPatch">Choose file</button></div>
+      <input type="file" id="bb2PatchInput" hidden>
+    </div>
+    <div class="glass card">
+      <button class="btn primary wide" id="bb2Build" disabled>Build Boundless Black 2</button>
+      <p class="status" id="bb2Status"></p>
     </div>
   </section>
 
@@ -249,6 +275,27 @@
   </div>
 
   <!-- ===== one-time welcome ===== -->
+  <div id="bb2Warn" class="sheet center" hidden>
+    <div class="glass sheet-body welcome">
+      <h2>Before you play Boundless Black 2</h2>
+      <p class="lead">It's a fan-made game that runs on Pocket Link's DS player. Some Pocket Link features don't work with it:</p>
+      <ul>
+        <li><b>Friends:</b> seeing each other in the game, Trade and Battle invites, and showing your team.</li>
+        <li><b>Link cable:</b> on this device or online.</li>
+        <li><b>Shinies:</b> the 1 in 1000 odds, the shiny alert and the hunt counter. Shinies use the hack's own odds.</li>
+        <li><b>World map:</b> it isn't on the map, and there's no fast travel.</li>
+        <li><b>Mixed regions, screen effects and full-screen controls.</b> It uses the DS controls.</li>
+      </ul>
+      <h3>Good to know</h3>
+      <ul>
+        <li>DS games are heavy, so older phones may run it slowly.</li>
+        <li>Its save is separate from normal Black 2. Save in the game as usual, and use Menu for save states.</li>
+        <li>Bugs inside the game are for the hack's creator, not Pocket Link.</li>
+      </ul>
+      <button class="btn primary wide" id="bb2WarnOk">Got it</button>
+    </div>
+  </div>
+
   <div id="welcome" class="sheet center" hidden>
     <div class="glass sheet-body welcome">
       <h2>Welcome to Pocket Link</h2>
@@ -277,6 +324,6 @@
 <div id="fWait" class="fpop" hidden role="dialog" aria-live="polite"><div class="wmcard"><b class="wm-h">Link cable</b><p class="wm-say"></p><div class="wm-btns"><button class="wm-opt" id="fWaitCancel">Cancel</button></div></div></div>
 <div id="toast" class="toast" hidden></div>
 </div>
-<script type="module" src="app.js?v=2026.12.13-1"></script>
+<script type="module" src="app.js?v=2026.12.13-2"></script>
 </body>
 </html>
