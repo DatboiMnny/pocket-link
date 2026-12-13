@@ -135,7 +135,7 @@ select:focus,input:focus{outline:none;border-color:var(--orange)}
 .slots{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
 .slot{display:flex;flex-direction:column;gap:8px;align-items:stretch;text-align:center;font:700 11px var(--mono);letter-spacing:.08em;color:var(--muted)}
 .slot .btn{padding:8px 4px}
-.toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:20;padding:8px 16px;border:2px solid var(--ink);border-radius:10px;background:var(--crt);color:var(--phosphor);font:22px/1.1 var(--crtfont);max-width:90vw;text-align:center;text-shadow:0 0 6px rgba(255,181,71,.6);box-shadow:0 4px 0 var(--ink)}
+.toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:20;padding:8px 16px;border:2px solid var(--ink);border-radius:10px;background:var(--crt);color:var(--phosphor);font:22px/1.1 var(--crtfont);max-width:90vw;text-align:center;text-shadow:0 0 6px rgba(255,181,71,.6);box-shadow:0 4px 0 var(--ink);pointer-events:none}
 
 /* ===== play: the device ===== */
 .view.play{max-width:none;height:calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));padding:0;flex-direction:column}
@@ -574,10 +574,30 @@ html.playing body{background:#bdbab2}
   #play.full #zoomBtn{display:none}
 }
 
-/* Boundless Black 2 button on the home screen */
-.bb2btn{display:flex;align-items:center;gap:14px;width:100%;margin:0 0 18px;padding:14px 16px;text-align:left;cursor:pointer;background:linear-gradient(135deg,#1d2230,#2d3446);color:#e8ecf4;
+/* Pokémon Unbound button on the home screen */
+.hackbtn{display:flex;align-items:center;gap:14px;width:100%;margin:0 0 18px;padding:12px 14px;text-align:left;cursor:pointer;background:linear-gradient(135deg,#1a1230,#3b1d52);color:#e8ecf4;
   border:4px solid #283028;border-radius:8px;box-shadow:inset 0 0 0 3px #1d2230,inset 0 0 0 6px #d4a63a,0 4px 0 var(--ink)}
-.bb2btn:active{transform:translateY(4px);box-shadow:inset 0 0 0 3px #1d2230,inset 0 0 0 6px #d4a63a,0 0 0 var(--ink)}
-.bb2btn b{display:block;font:400 25px/1 var(--crtfont);letter-spacing:.04em;text-transform:uppercase;color:#f3d27a}
-.bb2btn small{display:block;font:400 18px/1.1 var(--crtfont);color:#b9c1d4;margin-top:2px}
-.bb2mark{flex:none;display:grid;place-items:center;width:44px;height:44px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#4a5470,#141824);border:3px solid #d4a63a;font:700 15px/1 var(--mono);color:#f3d27a}
+.hackbtn:active{transform:translateY(4px);box-shadow:inset 0 0 0 3px #1d2230,inset 0 0 0 6px #d4a63a,0 0 0 var(--ink)}
+.hackbtn b{display:block;font:400 25px/1 var(--crtfont);letter-spacing:.04em;text-transform:uppercase;color:#f3d27a}
+.hackbtn small{display:block;font:400 18px/1.1 var(--crtfont);color:#b9c1d4;margin-top:2px}
+.hackart{flex:none;width:68px;height:75px;object-fit:cover;object-position:center top;border-radius:5px;border:3px solid #d4a63a;box-shadow:0 2px 0 rgba(0,0,0,.4)}
+.hackbanner{display:block;width:100%;height:auto;max-height:260px;object-fit:cover;object-position:center top;border-radius:8px;margin:0 0 12px;border:3px solid var(--ink)}
+
+/* ===== Delta skins: the skin's artwork fills the screen, the game sits where the skin says ===== */
+.skinlayer{display:none}
+.view.play.skin.active{inset:0;top:0;left:0;right:0;bottom:0;margin:0;border-radius:0;background:#000;box-shadow:none;border:0;overflow:hidden}
+.view.play.skin .pad,.view.play.skin #fullBg,.view.play.skin .playbar{display:none}
+.view.play.skin .skinlayer{display:block;position:absolute;inset:0;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.skinlayer .skinart{position:absolute;z-index:1;pointer-events:none}
+.skinlayer.translucent .skinart{z-index:4;opacity:.75}
+.skinlayer .skinart img,.skinlayer .skinart canvas{display:block;width:100%;height:100%}
+.skinlayer .skinknobs img{position:absolute;left:0;top:0;z-index:5;pointer-events:none}
+.view.play.skin .screenwrap,.view.play.skin .dswrap{position:absolute;z-index:3;padding:0;margin:0;display:block;flex:none;pointer-events:none;aspect-ratio:auto}
+.view.play.skin .dswrap{pointer-events:auto}
+.view.play.skin .bezel{width:100%;height:100%;max-width:none;aspect-ratio:auto;margin:0;padding:0;border:0;border-radius:0;box-shadow:none;background:#000}
+.view.play.skin .bezel canvas{border-radius:0;box-shadow:none;object-fit:fill}
+.view.play.skin .dsscreens{width:100%;height:100%;border-radius:0}
+/* a skin without a Menu button: keep a small one in the corner */
+.view.play.skin.nomenu .playbar{display:flex;position:absolute;top:env(safe-area-inset-top);left:0;right:0;z-index:6;padding:6px 8px;background:none;pointer-events:none}
+.view.play.skin.nomenu .playbar>*{visibility:hidden}
+.view.play.skin.nomenu .playbar #menuBtn,.view.play.skin.nomenu .playbar #dsMenuBtn{visibility:visible;pointer-events:auto;opacity:.65}

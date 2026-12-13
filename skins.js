@@ -1,0 +1,245 @@
+// Delta skins (.deltaskin): controller skins made for the Delta emulator, which many people already
+// have. A skin is a zip with info.json (where the game screen and each button go, per device and
+// orientation) and its artwork (a PDF, or PNGs at 1x/2x/3x). Pocket Link draws the artwork, puts the
+// game screen where the skin says, and turns touches on the skin's buttons into presses.
+// Format: https://noah978.gitbook.io/delta-docs/skins (community docs of Delta's skin format).
+
+export class SkinError extends Error {}
+
+const SYSTEMS = {
+  "com.rileytestut.delta.game.gba": "gba",
+  "com.rileytestut.delta.game.gbc": "gbc",
+  "com.rileytestut.delta.game.ds": "ds",
+};
+export const SYSTEM_NAMES = { gba: "Game Boy Advance", gbc: "Game Boy Color", ds: "Nintendo DS" };
+
+// every file in a .zip (stored or deflate), by name
+async function unzipAll(bytes) {
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let eocd = -1;
+  for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 65557); i--) if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  if (eocd < 0) throw new SkinError("That isn't a .deltaskin file (it should be a zip inside).");
+  const files = new Map();
+  let p = dv.getUint32(eocd + 16, true);
+  for (let n = dv.getUint16(eocd + 10, true); n--;) {
+    if (dv.getUint32(p, true) !== 0x02014b50) break;
+    const method = dv.getUint16(p + 10, true), csize = dv.getUint32(p + 20, true);
+    const nlen = dv.getUint16(p + 28, true), xlen = dv.getUint16(p + 30, true), clen = dv.getUint16(p + 32, true);
+    const local = dv.getUint32(p + 42, true);
+    const name = new TextDecoder().decode(bytes.subarray(p + 46, p + 46 + nlen));
+    p += 46 + nlen + xlen + clen;
+    if (name.endsWith("/") || name.startsWith("__MACOSX") || /(^|\/)\._/.test(name)) continue;
+    const start = local + 30 + dv.getUint16(local + 26, true) + dv.getUint16(local + 28, true);
+    const data = bytes.subarray(start, start + csize);
+    let out;
+    if (method === 0) out = data.slice();
+    else if (method === 8) out = new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer());
+    else continue;
+    files.set(name, out);
+  }
+  // skins zipped with their folder: use the folder that holds info.json
+  const info = [...files.keys()].find((k) => /(^|\/)info\.json$/i.test(k));
+  if (!info) throw new SkinError("That .deltaskin has no info.json, so it isn't a Delta skin.");
+  const dir = info.slice(0, info.length - "info.json".length);
+  if (dir) { const m = new Map(); for (const [k, v] of files) if (k.startsWith(dir)) m.set(k.slice(dir.length), v); return m; }
+  return files;
+}
+
+// Reads a .deltaskin: { name, id, system, info, files }
+export async function readSkin(bytes) {
+  const files = await unzipAll(bytes);
+  let info;
+  try { info = JSON.parse(new TextDecoder().decode(files.get("info.json") || files.get([...files.keys()].find((k) => /^info\.json$/i.test(k))))); }
+  catch { throw new SkinError("That skin's info.json is damaged."); }
+  const system = SYSTEMS[info.gameTypeIdentifier];
+  if (!system) throw new SkinError(`That skin is for another system (${String(info.gameTypeIdentifier || "unknown").split(".").pop()}). Pocket Link takes GBA, Game Boy Color and DS skins.`);
+  if (!info.representations || typeof info.representations !== "object") throw new SkinError("That skin has no layouts in its info.json.");
+  return { name: String(info.name || "Skin"), id: String(info.identifier || info.name || "skin"), system, info, files };
+}
+
+// The layout for this screen: device (iPhone or iPad), edge-to-edge or standard, orientation.
+export function pickLayout(info, vw, vh) {
+  const reps = info.representations || {};
+  const portrait = vh >= vw;
+  const tablet = Math.min(vw, vh) >= 600;
+  const tall = Math.max(vw, vh) / Math.min(vw, vh) > 1.9;
+  const devices = tablet ? ["ipad", "iphone"] : ["iphone", "ipad"];
+  const kinds = tall ? ["edgeToEdge", "standard", "splitView"] : ["standard", "edgeToEdge", "splitView"];
+  const orients = portrait ? ["portrait", "landscape"] : ["landscape", "portrait"];
+  for (const o of orients) for (const d of devices) for (const k of kinds) {
+    const r = reps[d]?.[k]?.[o];
+    if (r && r.mappingSize) return { ...r, orientation: o, device: d, kind: k };
+  }
+  return null;
+}
+
+const asNum = (v) => (typeof v === "number" && isFinite(v) ? v : 0);
+const rect = (f) => f && { x: asNum(f.x), y: asNum(f.y), w: asNum(f.width), h: asNum(f.height) };
+
+// Draws a skin into `layer` and handles its buttons.
+// opts: { skin, layer, onInput(name, down), onScreen(rects, layout) , vibrate() }
+export class SkinView {
+  constructor(opts) {
+    Object.assign(this, opts);
+    this.urls = [];
+    this.layer.replaceChildren();
+    this.art = document.createElement("div"); this.art.className = "skinart";
+    this.knobs = document.createElement("div"); this.knobs.className = "skinknobs";
+    this.layer.append(this.art, this.knobs);
+    this.touches = new Map(); // pointerId -> Set of inputs held by that finger
+    this.held = new Map();    // input -> how many fingers hold it
+    this.renderKey = "";
+    const on = (t, f) => { this.layer.addEventListener(t, f, { passive: false }); };
+    on("pointerdown", (e) => this.pointer(e, "down"));
+    on("pointermove", (e) => this.pointer(e, "move"));
+    on("pointerup", (e) => this.pointer(e, "up"));
+    on("pointercancel", (e) => this.pointer(e, "up"));
+    on("contextmenu", (e) => e.preventDefault());
+  }
+  destroy() {
+    this.releaseAll();
+    this.layer.replaceChildren();
+    for (const u of this.urls) URL.revokeObjectURL(u);
+    this.urls = [];
+  }
+  url(name, type) {
+    const f = this.skin.files.get(name) || this.skin.files.get([...this.skin.files.keys()].find((k) => k.toLowerCase() === String(name).toLowerCase()));
+    if (!f) return null;
+    const u = URL.createObjectURL(new Blob([f], { type }));
+    this.urls.push(u);
+    return u;
+  }
+  // lays the skin out for the current size of the layer
+  layout() {
+    const vw = this.layer.clientWidth, vh = this.layer.clientHeight;
+    if (!vw || !vh) return;
+    const L = pickLayout(this.skin.info, vw, vh);
+    if (!L) throw new SkinError("That skin has no layout Pocket Link can use.");
+    this.L = L;
+    const mw = asNum(L.mappingSize.width), mh = asNum(L.mappingSize.height);
+    // the skin keeps its shape: as big as fits, sitting at the bottom (like Delta)
+    const s = Math.min(vw / mw, vh / mh), w = mw * s, h = mh * s, ox = (vw - w) / 2, oy = vh - h;
+    this.map = { s, ox, oy, w, h };
+    const toPx = (f) => f && { x: ox + f.x * s, y: oy + f.y * s, w: f.w * s, h: f.h * s };
+    this.art.style.cssText = `left:${ox}px;top:${oy}px;width:${w}px;height:${h}px`;
+    this.layer.classList.toggle("translucent", !!L.translucent);
+    this.drawArt(L, w, h);
+    // buttons, with their extended edges (the area around a button that still presses it)
+    const ext = L.extendedEdges || {};
+    this.items = (L.items || []).map((it) => {
+      const f = rect(it.frame); if (!f) return null;
+      const e = { ...ext, ...(it.extendedEdges || {}) };
+      const hit = { x: f.x - asNum(e.left), y: f.y - asNum(e.top), w: f.w + asNum(e.left) + asNum(e.right), h: f.h + asNum(e.top) + asNum(e.bottom) };
+      const inputs = it.inputs;
+      const dirs = inputs && !Array.isArray(inputs) ? inputs : null; // a D-pad or thumbstick: { up: "up", ... }
+      return { frame: toPx(f), hit: toPx(hit), buttons: Array.isArray(inputs) ? inputs.map(String) : [], dirs, thumb: it.thumbstick || null };
+    }).filter(Boolean);
+    // where the game goes
+    let screens = (L.screens || []).map((sc) => toPx(rect(sc.outputFrame))).filter((r) => r && r.w && r.h);
+    if (!screens.length && L.gameScreenFrame) screens = [toPx(rect(L.gameScreenFrame))];
+    if (!screens.length) screens = [this.defaultScreen(vw, vh, oy, L)];
+    this.knobs.replaceChildren();
+    for (const it of this.items) if (it.thumb?.name) {
+      const u = this.url(it.thumb.name, /\.pdf$/i.test(it.thumb.name) ? "application/pdf" : "image/png");
+      if (!u) continue;
+      const k = document.createElement("img"); k.src = u; k.alt = "";
+      const kw = asNum(it.thumb.width) * s || it.frame.w / 2, kh = asNum(it.thumb.height) * s || it.frame.h / 2;
+      k.style.cssText = `width:${kw}px;height:${kh}px`;
+      it.knob = k; it.knobSize = [kw, kh];
+      this.knobs.append(k); this.moveKnob(it, null);
+    }
+    this.onScreen?.(screens, L);
+  }
+  // no screen position in the skin: the space above the controller, or the top of the screen
+  defaultScreen(vw, vh, top, L) {
+    const ar = this.skin.system === "ds" ? 256 / 384 : this.skin.system === "gbc" ? 10 / 9 : 3 / 2;
+    const room = top > 60 && !L.translucent ? { x: 0, y: 0, w: vw, h: top } : { x: 0, y: 0, w: vw, h: L.orientation === "portrait" ? vw / ar : vh };
+    const w = Math.min(room.w, room.h * ar), h = w / ar;
+    return { x: room.x + (room.w - w) / 2, y: room.y + (room.h - h) / 2, w, h };
+  }
+  async drawArt(L, w, h) {
+    const a = L.assets || {};
+    const dpr = window.devicePixelRatio || 1;
+    const name = a.resizable || (dpr > 2 && a.large) || (dpr > 1 && (a.medium || a.large)) || a.small || a.medium || a.large;
+    if (!name) { this.art.replaceChildren(); return; }
+    const key = name + "@" + Math.round(w) + "x" + Math.round(h);
+    if (key === this.renderKey) return;
+    this.renderKey = key;
+    const pdf = /\.pdf$/i.test(name);
+    const u = this.url(name, pdf ? "application/pdf" : /\.jpe?g$/i.test(name) ? "image/jpeg" : "image/png");
+    if (!u) return;
+    const img = new Image(); img.alt = ""; img.src = u;
+    try {
+      await img.decode();
+      if (!img.naturalWidth) throw new Error("no image");
+      if (key === this.renderKey) this.art.replaceChildren(img);
+      return;
+    } catch {
+      if (!pdf) return;
+    }
+    // this browser can't show a PDF as an image (iPhones can): draw it with PDF.js
+    try {
+      const lib = await import("./vendor/pdfjs/pdf.min.mjs");
+      lib.GlobalWorkerOptions.workerSrc = new URL("./vendor/pdfjs/pdf.worker.min.mjs", import.meta.url).href;
+      const doc = await lib.getDocument({ data: this.skin.files.get(name).slice() }).promise;
+      const page = await doc.getPage(1);
+      const vp0 = page.getViewport({ scale: 1 });
+      const scale = (w * dpr) / vp0.width;
+      const vp = page.getViewport({ scale });
+      const c = document.createElement("canvas");
+      c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
+      await page.render({ canvasContext: c.getContext("2d"), viewport: vp }).promise;
+      if (key === this.renderKey) this.art.replaceChildren(c);
+      doc.destroy();
+    } catch (e) { console.warn("skin pdf", e); }
+  }
+  moveKnob(it, pt) {
+    if (!it.knob) return;
+    const [kw, kh] = it.knobSize, f = it.frame;
+    let cx = f.x + f.w / 2, cy = f.y + f.h / 2;
+    if (pt) {
+      const dx = pt.x - cx, dy = pt.y - cy, max = Math.min(f.w, f.h) / 2, d = Math.hypot(dx, dy) || 1, k = Math.min(1, max / d);
+      cx += dx * k; cy += dy * k;
+    }
+    it.knob.style.transform = `translate(${cx - kw / 2}px,${cy - kh / 2}px)`;
+  }
+  // what a finger at (x, y) presses: the button it's on (its real frame wins over extended edges)
+  inputsAt(x, y) {
+    const inside = (r) => r && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
+    const it = this.items.find((i) => inside(i.frame)) || this.items.find((i) => inside(i.hit));
+    if (!it) return { set: new Set(), item: null };
+    if (!it.dirs) return { set: new Set(it.buttons), item: it };
+    return this.dirsOf(it, x, y);
+  }
+  // directions of a D-pad or stick from where the finger is, relative to its centre (diagonals too)
+  dirsOf(it, x, y) {
+    const f = it.frame, dx = x - (f.x + f.w / 2), dy = y - (f.y + f.h / 2), set = new Set();
+    if (Math.hypot(dx / (f.w || 1), dy / (f.h || 1)) > 0.12) {
+      const a = (Math.atan2(dy, dx) * 180) / Math.PI;
+      if (a > -67.5 && a < 67.5) set.add("right");
+      if (a > 112.5 || a < -112.5) set.add("left");
+      if (a > 22.5 && a < 157.5) set.add("down");
+      if (a < -22.5 && a > -157.5) set.add("up");
+    }
+    return { set: new Set([...set].map((d) => String(it.dirs[d] || d))), item: it };
+  }
+  pointer(e, kind) {
+    if (!this.items) return;
+    if (kind !== "move" || this.touches.has(e.pointerId)) e.preventDefault();
+    const r = this.layer.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+    if (kind === "down") { try { this.layer.setPointerCapture(e.pointerId); } catch {} this.kick?.(); }
+    if (kind === "move" && !this.touches.has(e.pointerId)) return;
+    const prev = this.touches.get(e.pointerId) || { set: new Set(), item: null };
+    const next = kind === "up" ? { set: new Set(), item: null } : (prev.item?.dirs && kind === "move" ? this.dirsOf(prev.item, x, y) : this.inputsAt(x, y)) // a finger that starts on a D-pad keeps steering it;
+    for (const n of prev.set) if (!next.set.has(n)) this.release(n);
+    let pressed = false;
+    for (const n of next.set) if (!prev.set.has(n)) { this.hold(n); pressed = true; }
+    if (pressed) this.vibrate?.();
+    if (prev.item?.knob && prev.item !== next.item) this.moveKnob(prev.item, null);
+    if (next.item?.knob) this.moveKnob(next.item, { x, y });
+    if (kind === "up") this.touches.delete(e.pointerId); else this.touches.set(e.pointerId, next);
+  }
+  hold(n) { const c = this.held.get(n) || 0; this.held.set(n, c + 1); if (!c) this.onInput(n, true); }
+  release(n) { const c = this.held.get(n) || 0; if (c <= 1) { this.held.delete(n); if (c) this.onInput(n, false); } else this.held.set(n, c - 1); }
+  releaseAll() { for (const n of this.held.keys()) this.onInput(n, false); this.held.clear(); this.touches.clear(); }
+}

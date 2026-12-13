@@ -1,5 +1,5 @@
 // Applies a ROM hack patch to your own game file, on the phone. Supports the three common formats:
-// xdelta (VCDIFF, RFC 3284, including xdelta's default .xz compression), BPS and IPS.
+// xdelta (VCDIFF, RFC 3284, including xdelta's default .xz compression), BPS, UPS and IPS.
 // The game is read a piece at a time, and the result goes to a "sink" piece by piece (on the phone's
 // storage, see ds-store.js), so a 512 MB DS game never has to sit in memory whole.
 //
@@ -16,6 +16,7 @@ export function patchKind(p) {
   const s = (n) => String.fromCharCode(...p.subarray(0, n));
   if (p.length >= 4 && p[0] === 0xD6 && p[1] === 0xC3 && p[2] === 0xC4 && p[3] === 0x00) return "xdelta";
   if (p.length >= 4 && s(4) === "BPS1") return "bps";
+  if (p.length >= 4 && s(4) === "UPS1") return "ups";
   if (p.length >= 5 && s(5) === "PATCH") return "ips";
   return null;
 }
@@ -30,8 +31,9 @@ export async function applyPatch(patch, source, onProgress = () => {}, sink = me
   const kind = patchKind(patch);
   if (kind === "xdelta") return applyVcdiff(patch, source, onProgress, sink);
   if (kind === "bps") return applyBps(patch, source, onProgress, sink);
+  if (kind === "ups") return applyUps(patch, source, onProgress, sink);
   if (kind === "ips") return applyIps(patch, source, sink);
-  throw new PatchError("That isn't a patch file Pocket Link can read (.xdelta, .bps or .ips).");
+  throw new PatchError("That isn't a patch file Pocket Link can read (.xdelta, .bps, .ups or .ips).");
 }
 
 const tick = () => new Promise((r) => setTimeout(r, 0)); // let the page breathe (and draw progress)
@@ -282,7 +284,39 @@ async function applyBps(p, source, onProgress, sink) {
   await out.flush();
   if (out.pos !== tgtSize) throw new PatchError("The patch doesn't fit this game file. Check it's the right game.");
   if (crcEnd(out.crc) !== le32(end + 4)) mismatches++;
-  return { blob: await sink.blob(), mismatches, checked: 2 };
+  return { blob: await sink.blob(), mismatches, checked: 2, sourceOk: crcEnd(c) === le32(end) };
+}
+
+// ---------- UPS (used by many GBA hacks, e.g. Pokémon Unbound) ----------
+// The result starts as a copy of the game; each record skips ahead, then XORs bytes in up to a 0.
+// The footer holds the checksums of the game it's for, of the result, and of the patch.
+async function applyUps(p, source, onProgress, sink) {
+  let pos = 4;
+  const end = p.length - 12;
+  const num = () => { let v = 0, sh = 1; for (;;) { if (pos >= end) throw new PatchError(SHORT); const x = p[pos++]; v += (x & 127) * sh; if (x & 128) return v; sh *= 128; v += sh; } };
+  const le32 = (at) => (p[at] | (p[at + 1] << 8) | (p[at + 2] << 16) | (p[at + 3] << 24)) >>> 0;
+  if (crcEnd(crc32(p.subarray(0, p.length - 4))) !== le32(p.length - 4)) throw new PatchError("The patch file is damaged. Try downloading it again.");
+  const inSize = num(), outSize = num();
+  if (outSize > (64 << 20)) throw new PatchError("This patch makes a game too big for a GBA.");
+  const src = new Uint8Array(await source.slice(0, inSize).arrayBuffer());
+  const sourceOk = src.length === inSize && crcEnd(crc32(src)) === le32(end);
+  const out = new Uint8Array(outSize);
+  out.set(src.subarray(0, Math.min(src.length, outSize)));
+  let at = 0, n = 0;
+  while (pos < end) {
+    at += num();
+    for (;;) {
+      if (pos >= end) throw new PatchError(SHORT);
+      const x = p[pos++];
+      if (at < outSize) out[at] = (at < src.length ? src[at] : 0) ^ x;
+      at++;
+      if (!x) break;
+    }
+    if (++n % 20000 === 0) { onProgress(pos / end); await tick(); }
+  }
+  const mismatches = (sourceOk ? 0 : 1) + (crcEnd(crc32(out)) !== le32(end + 4) ? 1 : 0);
+  await sink.write(new Blob([out]));
+  return { blob: await sink.blob(), mismatches, checked: 2, sourceOk };
 }
 
 // ---------- IPS (small patches, mostly Game Boy Advance) ----------

@@ -50,11 +50,12 @@ Add a `.nds` file (or a zip with one) and Pokémon HeartGold/SoulSilver show up 
 - Menu: 4 save-state slots, fast forward, sound, export save. Import a `.sav`/`.dsv` under Save files and pick the DS game.
 - Not on DS: link cable, Mixed regions, screen effects.
 
-## Boundless Black 2
+## Pokémon Unbound
 
-The **Play Boundless Black 2** button on the home screen sets up the fan-made Black 2 hack. Pocket Link doesn't include it or download it: you pick your own clean US Pokémon Black 2 (.nds, a .7z with it inside, or the one already added) and the hack's patch file from its official release (.xdelta, .bps or .ips, or a .zip or .7z with one inside). The phone applies the patch (`patch.js`, with an .xz decoder in `xz.js` for xdelta's default compression and a DJW decoder in `djw.js`). It builds the game in pieces saved on the device, so phones don't run out of memory. To update the hack, remove "Boundless Black 2" in Games, saves & settings (the save stays) and build it again and keeps the result as "Boundless Black 2", separate from normal Black 2. The patch's checksums catch a wrong or modified game file.
-- The first time, a warning lists what doesn't work with it: Friends features, the link cable, shiny odds and alerts, the world map and fast travel, mixed regions, screen effects and full-screen controls.
-- It runs on the DS player, so older phones may be slow, and building it needs a phone with enough free memory.
+The **Play Pokémon Unbound** button on the home screen sets up the fan-made FireRed game. Pocket Link doesn't include it or download it: you pick your own Pokémon FireRed (US, version 1.0; .gba, or a .zip/.7z with it inside, or the one already added) and Unbound's official patch (the .ups, or the .zip it comes in). The phone applies the patch (`patch.js`: UPS, BPS, IPS and xdelta) in a few seconds and keeps the result as "Pokémon Unbound", separate from FireRed. The patch's checksum rejects any FireRed that isn't the exact clean copy it was made for, and the app names the problem (LeafGreen, version 1.1, another region). A game already patched elsewhere can be picked directly.
+- The first time, a warning lists what doesn't work with it: Friends features, the link cable, shiny odds and alerts, the world map and fast travel, and mixed regions.
+- Unbound uses the cartridge clock for day and night and daily events. FireRed carts have none and Unbound keeps FireRed's game code, so while Unbound loads, the app tells mGBA to add a clock (`[override.BPRE] hardware=1` in mGBA's config), and removes that for other games.
+- To update Unbound, remove "Pokémon Unbound" in Games, saves & settings (the save stays) and build it again with the new patch.
 
 ## Mixed regions
 On by default (switch under Your games). When FireRed, LeafGreen, Ruby, Sapphire or Emerald starts, the app rewrites the wild encounter tables of an in-memory copy so each Kanto game has both Kanto versions' wild Pokémon and each Hoenn game has all three Hoenn versions'. The game file and saves are never changed. Table data comes from the public pret decompilations (`mix/region-mix.json`, generator logic in `mix.js` comments). A few Emerald-only areas (e.g. Artisan Cave, Desert Underpass) have no Ruby/Sapphire equivalent, so Ditto, Smeargle, Wooper, Quagsire, Remoraid and Octillery still need Emerald or a trade.
@@ -62,6 +63,10 @@ On by default (switch under Your games). When FireRed, LeafGreen, Ruby, Sapphire
 ## Full-screen controls
 
 Menu → Controls → **Full screen** puts the game edge to edge with see-through buttons floating over it: a joystick (the knob follows your thumb), A and B in one tilted pill, small L/R and SELECT/START. A blurred copy of the game fills the rest of the screen. In portrait, **Zoom** shows the middle of the screen bigger (handy for walking around); **Fit** shows the whole screen again, for menus and battles. Classic handheld is still the default.
+
+## Controller skins (Delta)
+
+Pocket Link can use controller skins made for the Delta emulator (`.deltaskin` files) for Game Boy Advance, Game Boy Color and DS games. Add one from Menu → Controls → **Add a Delta skin**, or from **Controller skins** on the home screen. A skin is remembered for its system, and you can switch back to Classic in the same menu. The skin's art fills the screen and the game sits where the skin puts it. Portrait and landscape layouts, see-through (translucent) skins, D-pads, thumbsticks and extended touch edges all work. The skin's Menu, Fast Forward, Quick Save and Quick Load buttons work too. PNG and PDF artwork both work: PDF art is drawn with pdf.js when the browser can't show it directly.
 
 ## Keyboard
 Arrows = D-pad, X = A, Z = B, A/S = L/R, Enter = Start, Backspace = Select. In two-player mode, player 2 uses IJKL, M = A, N = B, U/O = L/R, P = Start, [ = Select.
@@ -78,6 +83,7 @@ Play screen: a classic grey handheld (framed screen with power light, recessed D
 - EmulatorJS 4.2.3: GPL-3.0, with the DeSmuME 2015 libretro core: GPL-2.0 (`vendor/emulatorjs/`, see its README for sources)
 - PeerJS 1.5.5: MIT (`vendor/LICENSE-peerjs`)
 - coi-serviceworker 0.1.7: MIT (`vendor/LICENSE-coi-serviceworker`)
+- pdf.js 4.10.38 (legacy build), for PDF skin art: Apache-2.0 (`vendor/pdfjs/LICENSE`)
 
 ## Ported code
 - `sevenz.js` opens .7z archives (LZMA, LZMA2 or stored), written from 7-Zip's public format notes; it unpacks big games in pieces, like the patcher

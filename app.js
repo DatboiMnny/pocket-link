@@ -12,6 +12,7 @@ import { patchShinyOdds, createShinyWatch, SHINY_ODDS } from "./shiny.js";
 import { createTogether } from "./together.js";
 import { applyPatch, patchKind, PatchError } from "./patch.js";
 import { is7z, extract7z, ArchiveError } from "./sevenz.js";
+import { readSkin, SkinView, SkinError, SYSTEM_NAMES } from "./skins.js";
 
 captureWasmMemory(); // must run before the emulator starts, so the shiny alert can read the game
 
@@ -19,7 +20,7 @@ const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const BUTTONS = ["a", "b", "select", "start", "right", "left", "up", "down", "r", "l"];
 const GAMES = "/data/games/", SAVES = "/data/saves/", LINKDIR = "/data/link/";
-const VERSION = "2026.12.13-9";
+const VERSION = "2026.12.13-11";
 const PEER_PREFIX = "pocketlink-";
 // Optional self-hosted PeerJS server: ?peerserver=host:port (used for testing). Default is the free PeerJS cloud.
 const PEER_OPTS = (() => {
@@ -143,13 +144,14 @@ const KNOWN_DS = {
 };
 const LANG = { E: "English", P: "English (EU)", J: "Japanese", F: "French", D: "German", S: "Spanish", I: "Italian" };
 const idCache = new Map();
-const BB2 = "Boundless Black 2.nds"; // the fan game, built on the phone from your own Black 2 and its patch
+const UB = "Pokemon Unbound.gba"; // the fan game, built on the phone from your own FireRed and its patch
 function identify(g) {
   if (idCache.has(g)) return idCache.get(g);
   let info = null;
   try {
-    if (g === BB2 && dsGames.has(g)) {
-      info = { name: "Boundless Black 2", code: dsGames.get(g).code || "", ds: true, hack: true };
+    if (g === UB) {
+      // its own game: no game code, so FireRed's extras (mixed regions, shiny odds, map) stay off
+      info = { name: "Unbound", code: "", hack: true };
     } else if (dsGames.has(g)) {
       const code = dsGames.get(g).code || "", k = KNOWN_DS[code.slice(0, 3)];
       info = k ? { ...k, code, ds: true, lang: LANG[code[3]] || code[3] } : { code, ds: true };
@@ -400,7 +402,8 @@ $$("[data-home]").forEach((b) => (b.onclick = () => show("home")));
 
 // ---------- library ----------
 function refreshLists() {
-  try { bb2Render(); } catch {}
+  try { ubRender(); } catch {}
+  try { renderSkins(); } catch {}
   if (!M) return;
   const gba = ls(GAMES).sort(), games = allGames().sort();
   const gl = $("#gameList");
@@ -559,6 +562,7 @@ async function warnIfDamaged(name, okMsg) {
   toast(`Added ${pretty(name)}, but the file is damaged: ${problems.join("; ")}. It will probably freeze on a white screen. Use a clean copy from your own cartridge.`, 9000);
 }
 const head8 = async (f) => new Uint8Array(await f.slice(0, 8).arrayBuffer());
+const is7zFile = async (f) => is7z(await head8(f).catch(() => new Uint8Array(0)));
 
 $("#addGameBtn").onclick = () => $("#romInput").click();
 // What kind of file is this, judged by its bytes (some phone pickers drop or change the file name).
@@ -815,6 +819,7 @@ async function startSingle(g) {
   await quit(true);
   attachMainScreen();
   const rp = await romPath(g);
+  setClock(g === UB);
   if (!M.loadGame(rp, SAVES + base(g) + ".sav")) { toast("Couldn't start that game"); detachMainScreen(); return; }
   mode = "single"; session = { title: identify(g)?.region || pretty(g) };
   try { localStorage.setItem("pl-last", g); } catch {}
@@ -833,6 +838,7 @@ async function startSingle(g) {
   shinyWatch?.start(watchKind, base(g), shinyBoosted.get(g));
   session.game = g;
   together?.start(watchKind); // friends in the same game see each other
+  applySkin();
 }
 
 // ---------- play together ----------
@@ -921,201 +927,130 @@ async function quit(silent) {
     await sync(true);
   }
   mode = null; session = null;
+  dropSkin();
   shinyWatch?.stop(); together?.stop(); gmem?.reset();
   detachMainScreen();
   $("#sheet").hidden = true;
   if (!silent) { show("home"); refreshLists(); }
 }
 
-// ---------- Boundless Black 2 (fan game) ----------
-// Pocket Link doesn't include it: the player adds their own Black 2 and the hack's patch file,
-// and the game is built here and kept like any other DS game.
-const bb2 = { src: null, srcName: "", patch: null, patchName: "", busy: false };
-function bb2Seen() { try { return localStorage.getItem("pl-bb2-warned") === "1"; } catch { return false; } }
-$("#bb2Btn").onclick = () => {
+// ---------- Pokémon Unbound (fan game for the GBA) ----------
+// Pocket Link doesn't include it: the player adds their own FireRed and Unbound's official patch
+// (.ups), and the game is built here (it takes a moment) and kept like any other GBA game.
+const ub = { src: null, srcName: "", patch: null, patchName: "", busy: false };
+const ubSeen = () => { try { return localStorage.getItem("pl-ub-warned") === "1"; } catch { return false; } };
+$("#ubBtn").onclick = () => {
   if (!M) return toast("Still starting up. Try again in a moment.", 3000);
-  if (!bb2Seen()) { $("#bb2Warn").hidden = false; return; }
-  bb2Go();
+  if (!ubSeen()) { $("#ubWarn").hidden = false; return; }
+  ubGo();
 };
-$("#bb2WarnOk").onclick = () => { $("#bb2Warn").hidden = true; try { localStorage.setItem("pl-bb2-warned", "1"); } catch {} bb2Go(); };
-function bb2Go() {
-  if (dsGames.has(BB2)) return startDS(BB2);
-  show("bb2"); bb2Render();
+$("#ubWarnOk").onclick = () => { $("#ubWarn").hidden = true; try { localStorage.setItem("pl-ub-warned", "1"); } catch {} ubGo(); };
+function ubGo() {
+  if (exists(GAMES + UB)) return startSingle(UB);
+  show("ub"); ubRender();
 }
-const black2s = () => [...dsGames.entries()].filter(([n, m]) => n !== BB2 && (m.code || "").startsWith("IRE"));
-function bb2Render() {
-  $("#bb2Sub").textContent = dsGames.has(BB2) ? "Continue your adventure" : "Fan-made Black 2 with Johto. Set up once with your own game";
-  if (!$("#bb2")) return;
-  const have = black2s();
-  $("#bb2UseHave").hidden = !have.length || !!bb2.src;
-  $("#bb2SrcInfo").textContent = bb2.src ? "✓ " + bb2.srcName : "A clean, unmodified US copy (.nds, or a .7z with it inside), backed up from a cartridge you own.";
-  $("#bb2PatchInfo").textContent = bb2.patch ? "✓ " + bb2.patchName : "From Boundless Black 2’s official release: a .xdelta, .bps or .ips file (zipped or .7z is fine).";
-  $("#bb2Build").disabled = !bb2.src || !bb2.patch || bb2.busy;
+// FireRed's header: game code at 0xAC, version at 0xBC (Unbound needs the US release, version 1.0)
+const gbaHead = (b) => ({ code: String.fromCharCode(...b.subarray(0xAC, 0xB0)), ver: b[0xBC] });
+const fireReds = () => allGames().filter((g) => g !== UB && /\.gba$/i.test(g) && identify(g)?.code === "BPRE");
+function ubRender() {
+  $("#ubSub").textContent = M && exists(GAMES + UB) ? "Continue your adventure" : "Fan-made FireRed with a new region. Set up once with your own game";
+  if (!$("#ub")) return;
+  $("#ubUseHave").hidden = !fireReds().length || !!ub.src;
+  $("#ubSrcInfo").textContent = ub.src ? "✓ " + ub.srcName : "Pokémon FireRed, US version 1.0 (.gba, or a .zip/.7z with it inside), backed up from a cartridge you own.";
+  $("#ubPatchInfo").textContent = ub.patch ? "✓ " + ub.patchName : "Unbound's official patch: the .ups file, or the .zip it comes in.";
+  $("#ubBuild").disabled = !ub.src || !ub.patch || ub.busy;
 }
-async function bb2SetSource(blob, name) {
-  const head = new Uint8Array(await blob.slice(0, 0x400).arrayBuffer());
-  if (!DSS.looksLikeDS(head)) {
-    const tag = String.fromCharCode(...head.subarray(0, 4));
-    if (tag.startsWith("PK")) return toast("That's a .zip. Add it with Add game on the home screen first, then come back and tap “Use my Black 2”.", 6000);
-    if (tag === "Rar!") return toast("Pocket Link can't open .rar files. Unpack it first, or use a .7z or the .nds itself.", 6000);
-    return toast("That isn't a DS game file (.nds or .7z).", 4000);
-  }
-  const { code } = DSS.readHeader(head);
-  if (!code.startsWith("IRE")) return toast(code.startsWith("IRD") ? "That's White 2. Boundless needs Pokémon Black 2." : "That isn't Pokémon Black 2.", 4000);
-  bb2.src = blob; bb2.srcName = name + (code === "IREO" ? " (US)" : "");
-  if (code !== "IREO") toast("This Black 2 isn't the US version. The patch will tell you if it doesn't fit.", 5000);
-  bb2Render();
-  const problems = await DSS.checkDS(blob).catch(() => []);
-  if (problems.length && bb2.src === blob) {
-    bb2.srcName += " ⚠ damaged copy";
-    bb2Render();
-    alert(`This Black 2 file is damaged: ${problems.join("; ")}.\n\nIt will most likely freeze on a white screen, and Boundless built from it will too. Use a clean copy backed up from your own cartridge.`);
-  }
-}
-$("#bb2UseHave").onclick = async () => {
-  const [name] = black2s()[0] || [];
-  const blob = name && (await DSS.getGameBlob(name));
-  if (!blob) return toast("Couldn't find that game on this phone");
-  bb2SetSource(blob, pretty(name));
-};
-$("#bb2PickSrc").onclick = () => $("#bb2SrcInput").click();
-$("#bb2SrcInput").onchange = async (e) => {
-  const input = e.target, f = input.files?.[0];
-  if (!f) return;
-  if (!(await is7zFile(f))) { bb2SetSource(f, f.name); setTimeout(() => (input.value = ""), 0); return; }
-  // a .7z: unpack it (it's also added to your games), then use what's inside
-  bb2.busy = true; bb2Render();
-  let lock = null;
-  try { lock = await navigator.wakeLock?.request("screen"); } catch {}
-  try {
-    $("#bb2SrcInfo").textContent = "Unpacking… 0%";
-    const r = await open7z(f, (n) => /\.nds$/i.test(n), (pc) => ($("#bb2SrcInfo").textContent = `Unpacking… ${pc}%. Keep this screen open.`));
-    input.value = "";
-    if (!r.ds) { bb2.busy = false; bb2Render(); return toast("There's no DS game in that .7z.", 4000); }
-    bb2.busy = false;
-    bb2SetSource(await DSS.getGameBlob(r.name), pretty(r.name));
-  } catch (err) {
-    console.error(err);
-    input.value = "";
-    toast(err instanceof ArchiveError ? err.message : "Couldn't unpack that file: " + (err?.message || err), 6000);
-  } finally {
-    bb2.busy = false; bb2Render();
-    try { await lock?.release(); } catch {}
-  }
-};
-const is7zFile = async (f) => is7z(await head8(f).catch(() => new Uint8Array(0)));
-$("#bb2PickPatch").onclick = () => $("#bb2PatchInput").click();
-$("#bb2PatchInput").onchange = async (e) => {
-  const f = e.target.files?.[0];
-  if (!f) return;
-  let bytes;
+// any picked file (.gba, .zip or .7z) as the bytes of the game inside it
+async function gbaFromFile(f, want = (n) => /\.gba$/i.test(n)) {
   if (await is7zFile(f)) {
-    try {
-      const parts = [];
-      await extract7z(f, (n) => /\.(xdelta|vcdiff|bps|ips)$/i.test(n), { write: async (b) => parts.push(b), blob: async () => new Blob(parts) });
-      bytes = new Uint8Array(await new Blob(parts).arrayBuffer());
-    } catch (err) {
-      e.target.value = "";
-      return toast(err instanceof ArchiveError ? err.message : "Couldn't unpack that file: " + (err?.message || err), 6000);
-    }
-  } else bytes = await readFile(f);
-  e.target.value = "";
-  if (sniff(bytes) === "zip") { try { bytes = await unzipPatch(bytes); } catch { return toast("Couldn't find a patch file in that zip. Unzip it and pick the .xdelta inside.", 5000); } }
-  if (!patchKind(bytes)) return toast("That isn't a patch file Pocket Link can read (.xdelta, .bps or .ips).", 4500);
-  bb2.patch = bytes; bb2.patchName = f.name;
-  bb2Render();
+    const parts = [];
+    await extract7z(f, want, { write: async (b) => parts.push(b), blob: async () => new Blob(parts) });
+    return new Uint8Array(await new Blob(parts).arrayBuffer());
+  }
+  let bytes = await readFile(f);
+  if (sniff(bytes) === "zip") ({ bytes } = await unzipGame(bytes, want));
+  return bytes;
+}
+function ubSetSource(bytes, name) {
+  if (sniff(bytes) !== "gba") return toast("That isn't a GBA game file (.gba, .zip or .7z).", 4000);
+  const { code, ver } = gbaHead(bytes);
+  if (code === "BPGE") return toast("That's LeafGreen. Unbound needs Pokémon FireRed.", 4500);
+  if (!code.startsWith("BPR")) return toast("That isn't Pokémon FireRed.", 4000);
+  if (code !== "BPRE") return toast("That FireRed isn't the US version. Unbound needs the US FireRed, version 1.0.", 5000);
+  if (ver !== 0) return toast(`That's FireRed version 1.${ver}. Unbound needs version 1.0, the first US release.`, 5500);
+  ub.src = bytes; ub.srcName = name + " (US 1.0)";
+  ubRender();
+}
+$("#ubUseHave").onclick = () => {
+  const list = fireReds();
+  const g = list.find((x) => { try { const st = M.FS.open(GAMES + x, "r"), b = new Uint8Array(0xC0); M.FS.read(st, b, 0, 0xC0, 0); M.FS.close(st); return b[0xBC] === 0; } catch { return false; } }) || list[0];
+  if (g) ubSetSource(M.FS.readFile(GAMES + g), pretty(g));
 };
-$("#bb2Build").onclick = async () => {
-  if (bb2.busy) return;
-  bb2.busy = true; bb2Render();
-  const say = (t) => ($("#bb2Status").textContent = t);
-  const sink = DSS.partSink("bb2");
-  let lock = null;
-  try { lock = await navigator.wakeLock?.request("screen"); } catch {}
+const ubPicker = (fn) => async (e) => {
+  const f = e.target.files?.[0];
+  if (!f || ub.busy) return;
+  try { await fn(f); } catch (err) { console.error(err); toast(err instanceof ArchiveError ? err.message : "Couldn't open that file: " + (err?.message || err), 5000); }
+  finally { e.target.value = ""; }
+};
+$("#ubPickSrc").onclick = () => $("#ubSrcInput").click();
+$("#ubSrcInput").onchange = ubPicker(async (f) => ubSetSource(await gbaFromFile(f), f.name));
+$("#ubPickPatch").onclick = () => $("#ubPatchInput").click();
+$("#ubPatchInput").onchange = ubPicker(async (f) => {
+  let bytes;
+  try { bytes = await gbaFromFile(f, (n) => /\.(ups|bps|ips|xdelta)$/i.test(n)); }
+  catch { return toast("Couldn't find a patch file in that. Unzip it and pick the .ups inside.", 5000); }
+  if (!patchKind(bytes)) return toast("That isn't a patch file Pocket Link can read (.ups, .bps, .ips or .xdelta).", 4500);
+  ub.patch = bytes; ub.patchName = f.name;
+  ubRender();
+});
+async function ubStore(bytes, say) {
+  say("Saving it on this phone…");
+  M.FS.writeFile(GAMES + UB, bytes);
+  idCache.delete(UB); mixedReady.delete(UB);
+  await sync(true);
+  refreshLists();
+  say("Done! Pokémon Unbound is ready.");
+  ub.src = ub.patch = null; ub.srcName = ub.patchName = "";
+  ub.busy = false; ubRender();
+  startSingle(UB);
+}
+$("#ubBuild").onclick = async () => {
+  if (ub.busy) return;
+  ub.busy = true; ubRender();
+  const say = (t) => ($("#ubStatus").textContent = t);
   try {
-    say("Building… 0%. Keep this screen open.");
-    await sink.clear();
-    const res = await applyPatch(bb2.patch, bb2.src, (f) => say(`Building… ${Math.floor(f * 100)}%. Keep this screen open.`), sink);
-    if (res.mismatches) {
-      // like the "checksum validation" switch in desktop patchers: the player decides
-      const MB = (n) => Math.round(n / 1048576);
-      const spans = [];
-      for (const [at, len] of res.badAt || []) {
-        const last = spans[spans.length - 1];
-        if (last && last[1] === at) last[1] = at + len; else spans.push([at, at + len]);
-      }
-      const where = spans.slice(0, 6).map(([a, b]) => `${MB(a)}–${MB(b)} MB`).join(", ") + (spans.length > 6 ? "…" : "");
-      const size = bb2.src.size, short = res.srcNeeded > size;
-      const detail = `Your Black 2 file: ${MB(size)} MB${short ? ` (the patch expects ${MB(res.srcNeeded)} MB, so your copy is cut short)` : ""}. Parts that differ: ${where || "?"}.`;
-      say(`Checks: ${res.mismatches} of ${res.checked} differ. ${detail}`);
-      const ok = confirm(`${res.mismatches} of ${res.checked} parts of the result don't match what the patch expects. This means your Black 2 file isn't the exact clean copy the patch was made from (a different dump, or a changed or cut-down copy).\n\n${detail}\n\nIt may still work, or it may crash in places. Keep it and try it anyway?`);
-      if (!ok) { say(`Cancelled. ${detail} The patch needs a clean, unmodified US copy of Black 2.`); return; }
-    }
-    const out = res.blob;
-    const head = new Uint8Array(await out.slice(0, 0x400).arrayBuffer());
-    if (!DSS.looksLikeDS(head)) throw new PatchError("The result isn't a DS game. Check you picked the right patch.");
-    say("Saving it on this phone…");
-    const meta = await DSS.putGameBlob(BB2, out);
-    dsGames.set(BB2, meta); idCache.delete(BB2);
-    bb2.src = bb2.patch = null; bb2.srcName = bb2.patchName = "";
-    refreshLists();
-    say("Done! Boundless Black 2 is ready.");
-    bb2.busy = false; bb2Render();
-    startDS(BB2);
+    say("Building… 0%");
+    const res = await applyPatch(ub.patch, new Blob([ub.src]), (f) => say(`Building… ${Math.floor(f * 100)}%`));
+    if (res.sourceOk === false) throw new PatchError("This FireRed isn't the exact clean copy the patch needs (its checksum is different), so the game would be broken. Use a clean US FireRed, version 1.0, backed up from your own cartridge.");
+    if (res.mismatches) throw new PatchError("The result doesn't match what the patch expects. The patch file may be damaged: download it again from Unbound's official release.");
+    const out = new Uint8Array(await res.blob.arrayBuffer());
+    if (sniff(out) !== "gba") throw new PatchError("The result isn't a GBA game. Check you picked Unbound's patch.");
+    await ubStore(out, say);
   } catch (e) {
     console.error(e);
-    say(e instanceof PatchError ? e.message : "Couldn't build the game: " + (e?.message || e) + (/memory|allocation/i.test(e?.message) ? " (the phone ran out of memory)" : ""));
+    say(e instanceof PatchError ? e.message : "Couldn't build the game: " + (e?.message || e));
   } finally {
-    bb2.busy = false; bb2Render();
-    try { await lock?.release(); } catch {}
-    sink.clear().catch(() => {});
+    ub.busy = false; ubRender();
   }
 };
-// A Boundless Black 2 the player already patched: store it as the game the button opens.
-$("#bb2PickBuilt").onclick = () => $("#bb2BuiltInput").click();
-$("#bb2BuiltInput").onchange = async (e) => {
-  const input = e.target, f = input.files?.[0];
-  if (!f || bb2.busy) return;
-  const say = (t) => ($("#bb2Status").textContent = t);
-  bb2.busy = true; bb2Render();
-  let lock = null, sink = null;
-  try { lock = await navigator.wakeLock?.request("screen"); } catch {}
+// Unbound the player already patched (for example on a computer)
+$("#ubPickBuilt").onclick = () => $("#ubBuiltInput").click();
+$("#ubBuiltInput").onchange = ubPicker(async (f) => {
+  const bytes = await gbaFromFile(f);
+  if (sniff(bytes) !== "gba") return toast("That isn't a GBA game file (.gba, .zip or .7z).", 4000);
+  ub.busy = true; ubRender();
+  try { await ubStore(bytes, (t) => ($("#ubStatus").textContent = t)); } finally { ub.busy = false; ubRender(); }
+});
+// Unbound uses the cartridge clock (day and night, daily events). FireRed carts have none, and Unbound
+// keeps FireRed's game code, so mGBA is told to add one, only while Unbound is the game being loaded.
+const MGBA_CFG = "/home/web_user/.config/mgba/config.ini";
+function setClock(on) {
   try {
-    let blob = f;
-    if (await is7zFile(f)) {
-      sink = DSS.partSink("x7");
-      await sink.clear();
-      say("Unpacking… 0%");
-      let last = -1;
-      await extract7z(f, (n) => /\.nds$/i.test(n), sink, (x) => { const pc = Math.floor(x * 100); if (pc !== last) { last = pc; say(`Unpacking… ${pc}%. Keep this screen open.`); } });
-      blob = await sink.blob();
-    }
-    const head = new Uint8Array(await blob.slice(0, 0x400).arrayBuffer());
-    if (!DSS.looksLikeDS(head)) { say(""); return toast("That isn't a DS game file (.nds or .7z).", 4000); }
-    const problems = await DSS.checkDS(blob).catch(() => []);
-    if (problems.length && !confirm(`This game file looks damaged: ${problems.join("; ")}.\n\nIt will probably freeze on a white screen. Use it anyway?`)) { say(""); return; }
-    say("Saving it on this phone…");
-    const meta = await DSS.putGameBlob(BB2, blob);
-    dsGames.set(BB2, meta); idCache.delete(BB2);
-    refreshLists();
-    say("Done! Boundless Black 2 is ready.");
-    bb2.busy = false; bb2Render();
-    startDS(BB2);
-  } catch (err) {
-    console.error(err);
-    say(err instanceof ArchiveError ? err.message : "Couldn't use that file: " + (err?.message || err));
-  } finally {
-    input.value = "";
-    bb2.busy = false; bb2Render();
-    try { await lock?.release(); } catch {}
-    sink?.clear().catch(() => {});
-  }
-};
-
-// patches often come zipped: take the first .xdelta/.bps/.ips inside
-async function unzipPatch(bytes) {
-  const { bytes: b } = await unzipGame(bytes, (n) => /\.(xdelta|vcdiff|bps|ips)$/i.test(n));
-  return b;
+    if (on) {
+      for (const d of ["/home", "/home/web_user", "/home/web_user/.config", "/home/web_user/.config/mgba"]) { try { M.FS.mkdir(d); } catch {} }
+      M.FS.writeFile(MGBA_CFG, "[override.BPRE]\nhardware=1\n");
+    } else if (exists(MGBA_CFG)) M.FS.unlink(MGBA_CFG);
+  } catch (e) { console.warn("clock", e); }
 }
 
 // ---------- Nintendo DS (EmulatorJS + DeSmuME in ds.html) ----------
@@ -1137,7 +1072,7 @@ async function startDS(g) {
       dsSaves.add(g);
       dsSaveWrite = dsSaveWrite.then(() => DSS.putSave(g, bytes)).catch((e) => { console.warn(e); toast("Couldn't store the save: " + (e?.message || e), 4000); });
     },
-    onStarted: () => { $("#toast").hidden = true; if (ff > 1) setFF(ff); },
+    onStarted: () => { $("#toast").hidden = true; if (ff > 1) setFF(ff); if (dsSkinLayout) dsFrame()?.DS?.setLayout(dsSkinLayout); },
     onError: (m) => console.warn("DS:", m),
     onKey: (e, down) => onKey(e, down),
   };
@@ -1151,6 +1086,7 @@ async function startDS(g) {
   $("#dsTitle").textContent = session.title;
   show("dsplay");
   fitDS();
+  applySkin();
 }
 async function dsQuit() {
   try { dsFrame()?.DS?.flushSave(); } catch {}
@@ -1163,6 +1099,7 @@ async function dsQuit() {
 function fitDS() {
   const box = $("#dsScreens"), wrap = box?.parentElement;
   if (!wrap || mode !== "ds") return;
+  if ($("#dsplay").classList.contains("skin")) { box.style.width = box.style.height = ""; return; } // the skin places it
   const cs = getComputedStyle(wrap);
   const w = wrap.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
   const h = wrap.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
@@ -1231,6 +1168,148 @@ function setFF(x) {
 }
 $("#ffBtn").onclick = $("#dsFfBtn").onclick = () => setFF(ff === 1 ? 2 : ff === 2 ? 4 : 1);
 
+// ---------- Delta skins (.deltaskin) ----------
+// Skins are kept in the emulator's saved storage (/data/skins), with a small index of their names.
+// Which one is on is remembered per system (GBA, Game Boy Color, DS).
+const SKINS = "/data/skins/", SKIN_INDEX = SKINS + "index.json";
+const skinCache = new Map();
+let skinView = null, dsSkinLayout = "";
+const gameSystem = () => (mode === "ds" ? "ds" : mode === "single" && session?.game ? (/\.gbc?$/i.test(session.game) ? "gbc" : "gba") : null);
+const skinPref = (sys) => { try { return (sys && localStorage.getItem("pl-skin-" + sys)) || ""; } catch { return ""; } };
+const setSkinPref = (sys, f) => { if (!sys) return; try { f ? localStorage.setItem("pl-skin-" + sys, f) : localStorage.removeItem("pl-skin-" + sys); } catch {} };
+function skinIndex() { try { return JSON.parse(new TextDecoder().decode(M.FS.readFile(SKIN_INDEX))); } catch { return {}; } }
+function saveSkinIndex(ix) { try { M.FS.mkdir(SKINS.slice(0, -1)); } catch {} M.FS.writeFile(SKIN_INDEX, JSON.stringify(ix)); }
+async function loadSkin(file) {
+  if (!skinCache.has(file)) skinCache.set(file, await readSkin(M.FS.readFile(SKINS + file)));
+  return skinCache.get(file);
+}
+async function addSkinFile(f) {
+  const bytes = await readFile(f);
+  const sk = await readSkin(bytes);
+  const file = safeName(sk.id).replace(/\s+/g, "_").slice(0, 80) + ".deltaskin";
+  try { M.FS.mkdir(SKINS.slice(0, -1)); } catch {}
+  M.FS.writeFile(SKINS + file, bytes);
+  const ix = skinIndex(); ix[file] = { name: sk.name, system: sk.system }; saveSkinIndex(ix);
+  skinCache.set(file, sk);
+  await sync(true);
+  return { file, sk };
+}
+function removeSkin(file) {
+  try { M.FS.unlink(SKINS + file); } catch {}
+  const ix = skinIndex(); delete ix[file]; saveSkinIndex(ix);
+  skinCache.delete(file);
+  for (const sys of Object.keys(SYSTEM_NAMES)) if (skinPref(sys) === file) setSkinPref(sys, "");
+  sync(true); renderSkins();
+}
+function dropSkin() {
+  skinView?.destroy(); skinView = null; dsSkinLayout = "";
+  for (const v of [$("#play"), $("#dsplay")]) v.classList.remove("skin", "nomenu");
+  for (const w of $$(".screenwrap, .dswrap")) w.style.cssText = "";
+}
+// puts the chosen skin on (or takes it off) for the game that's running
+async function applySkin() {
+  const sys = gameSystem(), file = skinPref(sys);
+  dropSkin();
+  if (!file) { if (mode === "ds") fitDS(); else applyCtrl(); return; }
+  let sk;
+  try { sk = await loadSkin(file); }
+  catch (e) { console.warn(e); setSkinPref(sys, ""); toast("Couldn't load that skin: " + (e?.message || e), 4000); return; }
+  if (gameSystem() !== sys) return; // the game changed meanwhile
+  const view = mode === "ds" ? $("#dsplay") : $("#play");
+  if (mode !== "ds") { cancelAnimationFrame(bgRaf); bgRaf = 0; view.classList.remove("full", "zoom"); }
+  view.classList.add("skin");
+  const layer = view.querySelector(".skinlayer");
+  skinView = new SkinView({
+    skin: sk, layer, vibrate, kick: kickAudio,
+    onInput: skinInput,
+    onScreen: (rects) => {
+      const wrap = view.querySelector(mode === "ds" ? ".dswrap" : ".screenwrap");
+      const x = Math.min(...rects.map((r) => r.x)), y = Math.min(...rects.map((r) => r.y));
+      const r = { x, y, w: Math.max(...rects.map((q) => q.x + q.w)) - x, h: Math.max(...rects.map((q) => q.y + q.h)) - y };
+      wrap.style.cssText = `left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px`;
+      if (mode === "ds") {
+        // two screens side by side (landscape skins) or stacked
+        const side = rects.length > 1 && Math.abs(rects[0].y - rects[1].y) < rects[0].h / 2;
+        dsSkinLayout = side ? "left/right" : "top/bottom";
+        try { dsFrame()?.DS?.setLayout(dsSkinLayout); } catch {}
+      }
+    },
+  });
+  try { skinView.layout(); }
+  catch (e) { toast(e.message, 4000); dropSkin(); if (mode === "ds") fitDS(); return; }
+  view.classList.toggle("nomenu", !skinView.items.some((i) => i.buttons.includes("menu")));
+}
+const SKIN_BUTTONS = new Set(["a", "b", "l", "r", "start", "select", "up", "down", "left", "right", "x", "y"]);
+function skinInput(n, down) {
+  if (SKIN_BUTTONS.has(n)) return press(n, down);
+  if (n === "fastForward") return setFF(down ? 4 : 1); // held
+  if (!down) return;
+  if (n === "menu") openSheet();
+  else if (n === "toggleFastForward") setFF(ff === 1 ? 2 : ff === 2 ? 4 : 1);
+  else if (n === "quickSave" || n === "quickLoad") quickState(n === "quickSave");
+}
+async function quickState(save) {
+  try {
+    if (mode === "ds") {
+      if (save) { const b = dsFrame()?.DS?.saveState(); if (!b) throw 0; await DSS.putState(session.game, 1, b); }
+      else { const b = await DSS.getState(session.game, 1); if (!b) return toast("Slot 1 is empty"); dsFrame()?.DS?.loadState(b); }
+    } else if (save) { if (!M.saveState(1)) throw 0; sync(true); }
+    else if (!M.loadState(1)) return toast("Slot 1 is empty");
+    toast(save ? "Saved to slot 1" : "Loaded slot 1");
+  } catch { toast(save ? "Couldn't save state" : "Couldn't load state"); }
+}
+// the Controls choice in the menu: built-in styles, then this system's skins
+function fillCtrlSel() {
+  const sys = gameSystem(), sel = $("#ctrlSel");
+  sel.replaceChildren();
+  const add = (v, t) => { const o = document.createElement("option"); o.value = v; o.textContent = t; sel.append(o); };
+  if (sys === "ds") add("classic", "Classic DS");
+  else { add("classic", "Classic handheld"); add("full", "Full screen (see-through buttons)"); }
+  const ix = skinIndex();
+  for (const [file, m] of Object.entries(ix)) if (m.system === sys) add("skin:" + file, "Skin: " + m.name);
+  add("add", "Add a Delta skin (.deltaskin)…");
+  const pref = skinPref(sys);
+  sel.value = pref && ix[pref] ? "skin:" + pref : sys === "ds" ? "classic" : ctrlStyle;
+}
+$("#skinInput").onchange = async (e) => {
+  const f = e.target.files?.[0];
+  if (!f) return;
+  try {
+    const { file, sk } = await addSkinFile(f);
+    setSkinPref(sk.system, file);
+    const sys = gameSystem();
+    if (sys === sk.system) { await applySkin(); toast(`Skin “${sk.name}” is on`, 3000); }
+    else toast(`Added “${sk.name}”. It's for ${SYSTEM_NAMES[sk.system]} games, and will be on when you play one.`, 5000);
+  } catch (err) {
+    if (!(err instanceof SkinError)) console.error(err);
+    toast(err instanceof SkinError ? err.message : "Couldn't add that skin: " + (err?.message || err), 6000);
+  } finally {
+    e.target.value = "";
+    if (!$("#sheet").hidden) fillCtrlSel();
+    renderSkins();
+  }
+};
+$("#addSkinBtn").onclick = () => $("#skinInput").click();
+function renderSkins() {
+  const ul = $("#skinList");
+  if (!ul || !M) return;
+  ul.replaceChildren();
+  const ix = Object.entries(skinIndex());
+  if (!ix.length) { const li = document.createElement("li"); li.className = "empty"; li.textContent = "No skins yet."; ul.append(li); return; }
+  for (const [file, m] of ix) {
+    const li = document.createElement("li");
+    const on = skinPref(m.system) === file;
+    li.innerHTML = `<span><b></b><small></small></span>`;
+    li.querySelector("b").textContent = m.name;
+    li.querySelector("small").textContent = (SYSTEM_NAMES[m.system] || m.system) + (on ? " · on" : "");
+    const btn = document.createElement("button"); btn.className = "btn small"; btn.textContent = "Remove";
+    btn.onclick = () => { if (confirm(`Remove the skin “${m.name}”?`)) removeSkin(file); };
+    li.append(btn); ul.append(li);
+  }
+}
+addEventListener("resize", () => requestAnimationFrame(() => { try { skinView?.layout(); } catch {} }));
+addEventListener("orientationchange", () => setTimeout(() => { try { skinView?.layout(); } catch {} }, 250));
+
 // ---------- menu sheet ----------
 // ---------- control style: classic handheld, or full screen with see-through buttons ----------
 let ctrlStyle = (() => { try { return localStorage.getItem("pl-ctrl") || "classic"; } catch { return "classic"; } })();
@@ -1255,7 +1334,17 @@ function applyCtrl() {
     bgRaf = requestAnimationFrame(loop);
   }
 }
-$("#ctrlSel").onchange = () => { ctrlStyle = $("#ctrlSel").value; try { localStorage.setItem("pl-ctrl", ctrlStyle); } catch {} applyCtrl(); };
+$("#ctrlSel").onchange = async () => {
+  const v = $("#ctrlSel").value, sys = gameSystem();
+  if (v === "add") { fillCtrlSel(); $("#skinInput").click(); return; }
+  if (v.startsWith("skin:")) setSkinPref(sys, v.slice(5));
+  else {
+    if (sys) setSkinPref(sys, "");
+    if (sys !== "ds") { ctrlStyle = v; try { localStorage.setItem("pl-ctrl", ctrlStyle); } catch {} }
+  }
+  applyCtrl();
+  await applySkin();
+};
 $("#zoomBtn").onclick = () => { zoomed = !zoomed; try { localStorage.setItem("pl-zoom", zoomed ? "1" : "0"); } catch {} applyCtrl(); };
 applyCtrl();
 
@@ -1263,7 +1352,8 @@ function openSheet() {
   const linked = mode !== "single" && mode !== "ds";
   $("#stateBlock").hidden = linked;
   $("#shaderRow").hidden = mode === "ds";
-  $("#ctrlRow").hidden = mode === "ds" || mode === "split";
+  $("#ctrlRow").hidden = mode !== "single" && mode !== "ds";
+  fillCtrlSel();
   const sc = mode === "single" && session?.game && shinyWatch?.counts(base(session.game));
   $("#shinyHunt").hidden = !sc || !sc.total;
   if (sc) $("#shinyHunt").textContent = `Shiny hunt: ${sc.since} encounter${sc.since === 1 ? "" : "s"} since the last shiny, ${sc.found} found so far (odds ${shinyBoosted.get(session.game) ? "about 1 in 1000" : "1 in 8192"})`;

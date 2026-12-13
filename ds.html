@@ -16,14 +16,11 @@
   .ejs_canvas{image-rendering:auto}
   #msg{position:absolute;inset:0;z-index:10;background:rgba(0,0,0,.75);display:flex;align-items:center;justify-content:center;padding:20px;text-align:center;color:#d8f0a8;font:16px/1.4 ui-monospace,Menlo,monospace;pointer-events:none;white-space:pre-line}
   #msg[hidden]{display:none}
-  #diag{position:absolute;left:0;right:0;bottom:0;z-index:11;padding:4px 6px;background:rgba(0,0,0,.7);color:#d8f0a8;font:11px/1.3 ui-monospace,Menlo,monospace;pointer-events:none;white-space:pre-wrap}
-  #diag[hidden]{display:none}
 </style>
 </head>
 <body>
 <div id="game"></div>
 <div id="msg">Starting the DS…</div>
-<div id="diag" hidden></div>
 <script>
 (() => {
   const P = parent.__plDs; // set by Pocket Link before loading this page
@@ -107,7 +104,7 @@
       if (!FS.__plOwn) {
         const wf = FS.writeFile;
         FS.writeFile = function (path, data, opts = {}) {
-          if (ArrayBuffer.isView(data) && data.byteLength > (16 << 20)) { opts = { ...opts, canOwn: true }; window.__plDiag.D.file = data.byteLength; window.__plDiag.step("file in"); }
+          if (ArrayBuffer.isView(data) && data.byteLength > (16 << 20)) opts = { ...opts, canOwn: true };
           return wf.call(this, path, data, opts);
         };
         FS.__plOwn = true;
@@ -123,7 +120,6 @@
   window.EJS_onGameStart = () => {
     E = window.EJS_emulator;
     say("");
-    window.__plDiag.step("started");
     try {
       // If this core keeps the save somewhere else, put it there too and reload.
       const path = E.gameManager.getSaveFilePath(), FS = E.gameManager.FS;
@@ -177,30 +173,6 @@
 
   document.addEventListener("visibilitychange", () => { if (document.hidden) flushSave(); });
   addEventListener("pointerdown", () => window.DS.resumeAudio(), true);
-
-  // A status line for the first 90 seconds: loading steps, then frames run, so a blank screen can be told apart
-  // from a game that is running but stuck (send a screenshot of it if a game won't start).
-  const diag = document.getElementById("diag"), t0 = performance.now(), D = { file: 0, steps: [] };
-  const sec = () => ((performance.now() - t0) / 1000).toFixed(1) + "s";
-  const step = (t) => { D.steps.push(t + " " + sec()); };
-  let lastF = 0, lastT = 0, fps = 0;
-  const diagTimer = setInterval(() => {
-    const em = window.EJS_emulator;
-    let line = "";
-    if (!E?.started) line = "Loading: " + (em?.textElem?.innerText || "starting") + " · " + sec();
-    else {
-      let f = 0; try { f = E.gameManager.getFrameNum(); } catch {}
-      const now = performance.now();
-      if (lastT) fps = Math.round(((f - lastF) * 1000) / (now - lastT));
-      lastF = f; lastT = now;
-      const gl = E.canvas?.getContext && (E.canvas.getContext("webgl2") || E.canvas.getContext("webgl"));
-      line = `Running · frame ${f} · ${fps} fps · screen ${E.canvas?.width}x${E.canvas?.height}${gl && gl.isContextLost && gl.isContextLost() ? " · GRAPHICS LOST" : ""}`;
-    }
-    diag.textContent = `${line}\nGame file ${Math.round(D.file / 1048576)} MB · ${D.steps.join(" · ")} · v${new URLSearchParams(location.search).get("v") || ""}`;
-    diag.hidden = false;
-    if (performance.now() - t0 > 90000 && E?.started) { diag.hidden = true; clearInterval(diagTimer); }
-  }, 1000);
-  window.__plDiag = { step, D };
 
   const s = document.createElement("script");
   s.src = "vendor/emulatorjs/loader.js";

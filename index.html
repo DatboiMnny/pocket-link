@@ -11,7 +11,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="style.css?v=2026.12.13-9">
+<link rel="stylesheet" href="style.css?v=2026.12.13-11">
 <!-- GitHub Pages can't send the headers the emulator's threads need; this service worker adds them. -->
 <script src="coi-serviceworker.js"></script>
 </head>
@@ -31,7 +31,7 @@
 
     <button class="friendsbtn" id="friendsBtn"><span class="fball-lg"></span><span><b>Friends</b><small>Add friends, show off your team, trade and battle</small></span><em id="friendsBadge" hidden></em></button>
 
-    <button class="bb2btn" id="bb2Btn"><span class="bb2mark">B2</span><span><b>Play Boundless Black 2</b><small id="bb2Sub">Fan-made Black 2 with Johto. Set up once with your own game</small></span></button>
+    <button class="hackbtn" id="ubBtn"><img class="hackart" src="art/unbound.jpg" alt=""><span><b>Play Pokémon Unbound</b><small id="ubSub">Fan-made FireRed with a new region. Set up once with your own game</small></span></button>
 
     <div class="glass card">
       <div class="card-head"><h2>Link cable</h2></div>
@@ -74,6 +74,13 @@
 
 
     <div class="glass card">
+      <div class="card-head"><h2>Controller skins</h2><button class="btn" id="addSkinBtn">Add skin</button></div>
+      <p class="hint">Delta skins (<b>.deltaskin</b>) for GBA, Game Boy Color and DS games. Pick one in the game's Menu, under Controls.</p>
+      <ul id="skinList" class="list small"></ul>
+      <input type="file" id="skinInput" hidden>
+    </div>
+
+    <div class="glass card">
       <div class="card-head"><h2>Save files</h2><button class="btn" id="importSaveBtn">Import .sav</button></div>
       <ul id="saveList" class="list small"></ul>
       <input type="file" id="saveInput" hidden>
@@ -114,34 +121,35 @@
     </div>
   </section>
 
-  <!-- ===== Boundless Black 2 setup ===== -->
-  <section id="bb2" class="view">
-    <header class="top"><button class="btn icon" data-home>‹</button><h1>Boundless Black 2</h1></header>
+  <!-- ===== Pokémon Unbound setup ===== -->
+  <section id="ub" class="view">
+    <header class="top"><button class="btn icon" data-home>‹</button><h1>Pokémon Unbound</h1></header>
     <div class="glass card">
-      <p class="hint">Boundless Black 2 is a fan-made version of Pokémon Black 2 that adds Johto and Pokémon from every generation. Pocket Link doesn't include it. You add your own Black 2 and the hack's patch file, and your phone builds the game. You only do this once.</p>
-      <p class="hint">A new version of the hack? Remove “Boundless Black 2” under <b>Games, saves &amp; settings</b> (your save stays), then come back here and build it again with the new patch.</p>
+      <img class="hackbanner" src="art/unbound.jpg" alt="Pokémon Unbound">
+      <p class="hint">Pokémon Unbound is a fan-made game built on Pokémon FireRed, with a new region (Borrius), Pokémon from every generation, and modern battles. Pocket Link doesn't include it. You add your own FireRed and Unbound's official patch, and your phone builds the game in a few seconds. You only do this once.</p>
+      <p class="hint">A new version of Unbound? Remove “Pokémon Unbound” under <b>Games, saves &amp; settings</b> (your save stays), then come back here and build it again with the new patch.</p>
     </div>
     <div class="glass card">
-      <h2>1. Your Pokémon Black 2</h2>
-      <p class="hint" id="bb2SrcInfo">A clean, unmodified US copy (.nds), backed up from a cartridge you own.</p>
-      <div class="row"><button class="btn" id="bb2UseHave" hidden>Use the Black 2 on this phone</button><button class="btn" id="bb2PickSrc">Choose file</button></div>
-      <input type="file" id="bb2SrcInput" hidden>
+      <h2>1. Your Pokémon FireRed</h2>
+      <p class="hint" id="ubSrcInfo">Pokémon FireRed, US version 1.0.</p>
+      <div class="row"><button class="btn" id="ubUseHave" hidden>Use the FireRed on this phone</button><button class="btn" id="ubPickSrc">Choose file</button></div>
+      <input type="file" id="ubSrcInput" hidden>
     </div>
     <div class="glass card">
-      <h2>2. The patch file</h2>
-      <p class="hint" id="bb2PatchInfo">From Boundless Black 2's official release: a .xdelta, .bps or .ips file.</p>
-      <div class="row"><button class="btn" id="bb2PickPatch">Choose file</button></div>
-      <input type="file" id="bb2PatchInput" hidden>
+      <h2>2. Unbound's patch</h2>
+      <p class="hint" id="ubPatchInfo">The .ups file from Unbound's official release.</p>
+      <div class="row"><button class="btn" id="ubPickPatch">Choose file</button></div>
+      <input type="file" id="ubPatchInput" hidden>
     </div>
     <div class="glass card">
-      <button class="btn primary wide" id="bb2Build" disabled>Build Boundless Black 2</button>
-      <p class="status" id="bb2Status"></p>
+      <button class="btn primary wide" id="ubBuild" disabled>Build Pokémon Unbound</button>
+      <p class="status" id="ubStatus"></p>
     </div>
     <div class="glass card">
       <h2>Already patched it?</h2>
-      <p class="hint">If you patched Boundless Black 2 yourself (for example on a computer), pick that game file (.nds, or a .7z with it inside) and skip the steps above.</p>
-      <div class="row"><button class="btn" id="bb2PickBuilt">Use my patched game</button></div>
-      <input type="file" id="bb2BuiltInput" hidden>
+      <p class="hint">If you patched Unbound yourself (for example on a computer), pick that game file (.gba, or a .zip/.7z with it inside) and skip the steps above.</p>
+      <div class="row"><button class="btn" id="ubPickBuilt">Use my patched game</button></div>
+      <input type="file" id="ubBuiltInput" hidden>
     </div>
   </section>
 
@@ -224,6 +232,7 @@
     </div>
     <div class="screenwrap"><div class="bezel" id="mainBezel"><div id="nearBar" class="nearbar" hidden></div></div></div>
     <div class="pad" id="mainPad"></div>
+    <div class="skinlayer"></div>
   </section>
 
   <!-- ===== Nintendo DS ===== -->
@@ -235,6 +244,7 @@
     </div>
     <div class="screenwrap dswrap"><div class="dsscreens" id="dsScreens"></div></div>
     <div class="pad ds" id="dsPad"></div>
+    <div class="skinlayer"></div>
   </section>
 
   <!-- ===== Split (two players on one device) ===== -->
@@ -282,24 +292,26 @@
   </div>
 
   <!-- ===== one-time welcome ===== -->
-  <div id="bb2Warn" class="sheet center" hidden>
+  <div id="ubWarn" class="sheet center" hidden>
     <div class="glass sheet-body welcome">
-      <h2>Before you play Boundless Black 2</h2>
-      <p class="lead">It's a fan-made game that runs on Pocket Link's DS player. Some Pocket Link features don't work with it:</p>
+      <h2>Before you play Pokémon Unbound</h2>
+      <p class="lead">It's a fan-made game, so some Pocket Link features don't work with it:</p>
       <ul>
         <li><b>Friends:</b> seeing each other in the game, Trade and Battle invites, and showing your team.</li>
-        <li><b>Link cable:</b> on this device or online.</li>
-        <li><b>Shinies:</b> the 1 in 1000 odds, the shiny alert and the hunt counter. Shinies use the hack's own odds.</li>
-        <li><b>World map:</b> it isn't on the map, and there's no fast travel.</li>
-        <li><b>Mixed regions, screen effects and full-screen controls.</b> It uses the DS controls.</li>
+        <li><b>Link cable:</b> trading and battling, on this device or online.</li>
+        <li><b>Shinies:</b> the 1 in 1000 odds, the shiny alert and the hunt counter. Unbound has its own shiny odds (and a Shiny Charm).</li>
+        <li><b>World map:</b> Borrius isn't on the map, and there's no fast travel.</li>
+        <li><b>Mixed regions.</b></li>
       </ul>
       <h3>Good to know</h3>
       <ul>
-        <li>DS games are heavy, so older phones may run it slowly.</li>
-        <li>Its save is separate from normal Black 2. Save in the game as usual, and use Menu for save states.</li>
-        <li>Bugs inside the game are for the hack's creator, not Pocket Link.</li>
+        <li>Screen effects, full-screen controls, fast-forward and save states all work.</li>
+        <li>Day and night and daily events use your phone's clock. Pocket Link turns on the game's clock for you.</li>
+        <li>It's not finished: Cube Corp's interior and Glimmer Isle aren't in the game yet.</li>
+        <li>Its save is separate from FireRed.</li>
+        <li>Bugs inside the game are for Unbound's creators (on their Discord), not Pocket Link.</li>
       </ul>
-      <button class="btn primary wide" id="bb2WarnOk">Got it</button>
+      <button class="btn primary wide" id="ubWarnOk">Got it</button>
     </div>
   </div>
 
@@ -331,6 +343,6 @@
 <div id="fWait" class="fpop" hidden role="dialog" aria-live="polite"><div class="wmcard"><b class="wm-h">Link cable</b><p class="wm-say"></p><div class="wm-btns"><button class="wm-opt" id="fWaitCancel">Cancel</button></div></div></div>
 <div id="toast" class="toast" hidden></div>
 </div>
-<script type="module" src="app.js?v=2026.12.13-9"></script>
+<script type="module" src="app.js?v=2026.12.13-11"></script>
 </body>
 </html>
