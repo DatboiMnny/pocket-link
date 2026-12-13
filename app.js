@@ -19,7 +19,7 @@ const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const BUTTONS = ["a", "b", "select", "start", "right", "left", "up", "down", "r", "l"];
 const GAMES = "/data/games/", SAVES = "/data/saves/", LINKDIR = "/data/link/";
-const VERSION = "2026.12.13-8";
+const VERSION = "2026.12.13-9";
 const PEER_PREFIX = "pocketlink-";
 // Optional self-hosted PeerJS server: ?peerserver=host:port (used for testing). Default is the free PeerJS cloud.
 const PEER_OPTS = (() => {
@@ -1071,6 +1071,47 @@ $("#bb2Build").onclick = async () => {
     sink.clear().catch(() => {});
   }
 };
+// A Boundless Black 2 the player already patched: store it as the game the button opens.
+$("#bb2PickBuilt").onclick = () => $("#bb2BuiltInput").click();
+$("#bb2BuiltInput").onchange = async (e) => {
+  const input = e.target, f = input.files?.[0];
+  if (!f || bb2.busy) return;
+  const say = (t) => ($("#bb2Status").textContent = t);
+  bb2.busy = true; bb2Render();
+  let lock = null, sink = null;
+  try { lock = await navigator.wakeLock?.request("screen"); } catch {}
+  try {
+    let blob = f;
+    if (await is7zFile(f)) {
+      sink = DSS.partSink("x7");
+      await sink.clear();
+      say("Unpacking… 0%");
+      let last = -1;
+      await extract7z(f, (n) => /\.nds$/i.test(n), sink, (x) => { const pc = Math.floor(x * 100); if (pc !== last) { last = pc; say(`Unpacking… ${pc}%. Keep this screen open.`); } });
+      blob = await sink.blob();
+    }
+    const head = new Uint8Array(await blob.slice(0, 0x400).arrayBuffer());
+    if (!DSS.looksLikeDS(head)) { say(""); return toast("That isn't a DS game file (.nds or .7z).", 4000); }
+    const problems = await DSS.checkDS(blob).catch(() => []);
+    if (problems.length && !confirm(`This game file looks damaged: ${problems.join("; ")}.\n\nIt will probably freeze on a white screen. Use it anyway?`)) { say(""); return; }
+    say("Saving it on this phone…");
+    const meta = await DSS.putGameBlob(BB2, blob);
+    dsGames.set(BB2, meta); idCache.delete(BB2);
+    refreshLists();
+    say("Done! Boundless Black 2 is ready.");
+    bb2.busy = false; bb2Render();
+    startDS(BB2);
+  } catch (err) {
+    console.error(err);
+    say(err instanceof ArchiveError ? err.message : "Couldn't use that file: " + (err?.message || err));
+  } finally {
+    input.value = "";
+    bb2.busy = false; bb2Render();
+    try { await lock?.release(); } catch {}
+    sink?.clear().catch(() => {});
+  }
+};
+
 // patches often come zipped: take the first .xdelta/.bps/.ips inside
 async function unzipPatch(bytes) {
   const { bytes: b } = await unzipGame(bytes, (n) => /\.(xdelta|vcdiff|bps|ips)$/i.test(n));
