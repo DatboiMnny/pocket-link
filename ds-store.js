@@ -1,7 +1,7 @@
 // Nintendo DS games, saves and save states, kept in their own IndexedDB database.
 // DS games are large (HeartGold is 128 MB), so they are stored as Blobs and never held in the
 // GBA emulator's in-memory file system.
-const DB = "pocketlink-ds", VER = 1;
+const DB = "pocketlink-ds", VER = 2;
 let dbp = null;
 function db() {
   dbp ||= new Promise((res, rej) => {
@@ -11,6 +11,7 @@ function db() {
       if (!d.objectStoreNames.contains("games")) d.createObjectStore("games");   // name -> { name, code, title, size, blob }
       if (!d.objectStoreNames.contains("saves")) d.createObjectStore("saves");   // game name -> Uint8Array
       if (!d.objectStoreNames.contains("states")) d.createObjectStore("states"); // "game name#slot" -> Uint8Array
+      if (!d.objectStoreNames.contains("parts")) d.createObjectStore("parts");   // pieces of a game being built on the phone
     };
     r.onsuccess = () => res(r.result);
     r.onerror = () => rej(r.error);
@@ -68,3 +69,21 @@ export const deleteSave = (name) => tx("saves", "readwrite", (s) => s.delete(nam
 
 export const getState = (name, slot) => tx("states", "readonly", (s) => s.get(name + "#" + slot)).then((r) => (r ? new Uint8Array(r) : null));
 export const putState = (name, slot, bytes) => tx("states", "readwrite", (s) => s.put(new Uint8Array(bytes), name + "#" + slot));
+
+// Where a game being built on the phone goes, piece by piece, so it never has to sit in memory whole.
+// Pieces stored in IndexedDB come back as Blobs kept on disk, and one Blob of them all is cheap.
+export function partSink(prefix = "build") {
+  const stored = []; // the pieces as read back from storage: Blobs kept on disk, not in memory
+  const key = (i) => prefix + ":" + String(i).padStart(7, "0");
+  return {
+    async write(blob) {
+      const k = key(stored.length);
+      await tx("parts", "readwrite", (s) => s.put(blob, k));
+      const back = await tx("parts", "readonly", (s) => s.get(k));
+      if (!back || back.size !== blob.size) throw new Error("couldn't store a piece of the game (the phone may be out of space)");
+      stored.push(back);
+    },
+    async blob() { return new Blob(stored, { type: "application/octet-stream" }); },
+    async clear() { stored.length = 0; await tx("parts", "readwrite", (s) => s.delete(IDBKeyRange.bound(prefix + ":", prefix + ":\uffff"))); },
+  };
+}

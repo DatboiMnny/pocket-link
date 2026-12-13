@@ -52,7 +52,7 @@ Add a `.nds` file (or a zip with one) and Pokémon HeartGold/SoulSilver show up 
 
 ## Boundless Black 2
 
-The **Play Boundless Black 2** button on the home screen sets up the fan-made Black 2 hack. Pocket Link doesn't include it or download it: you pick your own clean US Pokémon Black 2 (.nds, or the one already added) and the hack's patch file from its official release (.xdelta, .bps or .ips, or a .zip with one inside). The phone applies the patch (`patch.js`, with an .xz decoder in `xz.js` for xdelta's default compression) and keeps the result as "Boundless Black 2", separate from normal Black 2. The patch's checksums catch a wrong or modified game file.
+The **Play Boundless Black 2** button on the home screen sets up the fan-made Black 2 hack. Pocket Link doesn't include it or download it: you pick your own clean US Pokémon Black 2 (.nds, or the one already added) and the hack's patch file from its official release (.xdelta, .bps or .ips, or a .zip with one inside). The phone applies the patch (`patch.js`, with an .xz decoder in `xz.js` for xdelta's default compression and a DJW decoder in `djw.js`). It builds the game in pieces saved on the device, so phones don't run out of memory. To update the hack, remove "Boundless Black 2" in Games, saves & settings (the save stays) and build it again and keeps the result as "Boundless Black 2", separate from normal Black 2. The patch's checksums catch a wrong or modified game file.
 - The first time, a warning lists what doesn't work with it: Friends features, the link cable, shiny odds and alerts, the world map and fast travel, mixed regions, screen effects and full-screen controls.
 - It runs on the DS player, so older phones may be slow, and building it needs a phone with enough free memory.
 
@@ -78,3 +78,6 @@ Play screen: a classic grey handheld (framed screen with power light, recessed D
 - EmulatorJS 4.2.3: GPL-3.0, with the DeSmuME 2015 libretro core: GPL-2.0 (`vendor/emulatorjs/`, see its README for sources)
 - PeerJS 1.5.5: MIT (`vendor/LICENSE-peerjs`)
 - coi-serviceworker 0.1.7: MIT (`vendor/LICENSE-coi-serviceworker`)
+
+## Ported code
+- `djw.js` is a JavaScript port of the DJW decoder from xdelta3 (`xdelta3-djw.h`, Copyright Joshua MacDonald), Apache-2.0

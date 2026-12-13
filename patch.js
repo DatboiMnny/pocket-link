@@ -1,8 +1,14 @@
 // Applies a ROM hack patch to your own game file, on the phone. Supports the three common formats:
-// xdelta (VCDIFF, RFC 3284), BPS and IPS. The game is read from a Blob a piece at a time and the
-// result is built as a Blob, so a 512 MB DS game doesn't have to sit in memory twice.
+// xdelta (VCDIFF, RFC 3284, including xdelta's default .xz compression), BPS and IPS.
+// The game is read a piece at a time, and the result goes to a "sink" piece by piece (on the phone's
+// storage, see ds-store.js), so a 512 MB DS game never has to sit in memory whole.
+//
+// Result: { blob, mismatches, checked }. A mismatch means part of the result didn't match the
+// patch's own checksum (usually a slightly different copy of the game); the caller decides
+// whether to keep it, like the "checksum validation" switch in desktop patchers.
 
 import { XzStream } from "./xz.js";
+import { undjw } from "./djw.js";
 
 export class PatchError extends Error {}
 
@@ -14,13 +20,31 @@ export function patchKind(p) {
   return null;
 }
 
-// patch: Uint8Array. source: Blob (or File). Returns a Blob.
-export async function applyPatch(patch, source, onProgress = () => {}) {
+export function memorySink() {
+  const parts = [];
+  return { async write(b) { parts.push(b); }, async blob() { return new Blob(parts, { type: "application/octet-stream" }); }, async clear() { parts.length = 0; } };
+}
+
+// patch: Uint8Array. source: Blob (or File). sink: where the result goes (default: memory).
+export async function applyPatch(patch, source, onProgress = () => {}, sink = memorySink()) {
   const kind = patchKind(patch);
-  if (kind === "xdelta") return applyVcdiff(patch, source, onProgress);
-  if (kind === "bps") return applyBps(patch, new Uint8Array(await source.arrayBuffer()), onProgress);
-  if (kind === "ips") return applyIps(patch, new Uint8Array(await source.arrayBuffer()));
+  if (kind === "xdelta") return applyVcdiff(patch, source, onProgress, sink);
+  if (kind === "bps") return applyBps(patch, source, onProgress, sink);
+  if (kind === "ips") return applyIps(patch, source, sink);
   throw new PatchError("That isn't a patch file Pocket Link can read (.xdelta, .bps or .ips).");
+}
+
+const tick = () => new Promise((r) => setTimeout(r, 0)); // let the page breathe (and draw progress)
+const SHORT = "The patch file is cut short. Try downloading it again.";
+
+// Reads [at, at+len) of a Blob. Past the end of the file it reads 0xFF: DS games are often
+// "trimmed" (the 0xFF padding at the end removed), and patches may still refer to that padding.
+async function readPadded(blob, at, len) {
+  const out = new Uint8Array(len);
+  const end = Math.min(blob.size, at + len);
+  if (end > at) out.set(new Uint8Array(await blob.slice(at, end).arrayBuffer()), 0);
+  if (end < at + len) out.fill(0xFF, Math.max(0, end - at));
+  return out;
 }
 
 // ---------- xdelta / VCDIFF ----------
@@ -47,37 +71,50 @@ function adler32(b) {
   return ((s << 16) | a) >>> 0;
 }
 
-async function applyVcdiff(p, source, onProgress) {
+async function applyVcdiff(p, source, onProgress, sink) {
   let pos = 4;
-  const byte = () => { if (pos >= p.length) throw new PatchError("The patch file is cut short. Try downloading it again."); return p[pos++]; };
+  const byte = () => { if (pos >= p.length) throw new PatchError(SHORT); return p[pos++]; };
   const int = () => { let v = 0, b; do { b = byte(); v = v * 128 + (b & 127); } while (b & 128); return v; };
   const hdr = byte();
   let second = 0;
   if (hdr & 1) {
-    second = byte(); // 2 = lzma (xdelta's default); 1 (djw) and 16 (fgk) are rare
-    if (second !== 2) throw new PatchError("This patch was made with a kind of compression Pocket Link can't read. Look for a .bps version of the patch, or one made with xdelta's default settings.");
+    second = byte(); // 2 = lzma (xdelta's default), 1 = djw, 16 = fgk
+    if (second !== 2 && second !== 1) throw new PatchError("This patch was made with a kind of compression Pocket Link can't read yet. Look for a .bps version of the patch, or one made with xdelta's default settings.");
   }
   if (hdr & 2) throw new PatchError("This patch uses a custom layout Pocket Link can't read.");
   if (hdr & 4) { const n = int(); pos += n; }
 
-  const parts = []; let outLen = 0;
+  let mismatches = 0, checked = 0;
   const xz = { 1: new XzStream(), 2: new XzStream(), 4: new XzStream() }; // one stream per kind of section, across windows
-  let cache = null; // the last piece of the game we read
-  const readSource = async (at, len) => {
-    if (cache && at >= cache.at && at + len <= cache.at + cache.b.length) return cache.b.subarray(at - cache.at, at - cache.at + len);
-    if (at + len > source.size) throw new PatchError("This patch is for a bigger file than the game you picked. Check it's the right game.");
-    const b = new Uint8Array(await source.slice(at, at + len).arrayBuffer());
-    cache = { at, b };
-    return b;
+  // The game is read in 64 KB pages, and only the pages a window actually copies from: a first pass
+  // over the window's instructions finds them (addresses don't depend on the data), then they're
+  // loaded and the second pass builds the window. Memory stays small however the patch was made.
+  const PG = 65536, MAXPAGES = 768; // up to 48 MB of the game kept between windows
+  const pages = new Map(); // page number -> bytes (Map order = least recently used first)
+  const loadPages = async (want) => {
+    const missing = [...want].filter((n) => !pages.has(n)).sort((a, b) => a - b);
+    for (let i = 0; i < missing.length;) {
+      let j = i; // read runs of neighbouring pages in one go
+      while (j + 1 < missing.length && missing[j + 1] === missing[j] + 1 && j - i < 255) j++;
+      const first = missing[i], n = missing[j] - first + 1, bytes = await readPadded(source, first * PG, n * PG);
+      for (let k = 0; k < n; k++) pages.set(first + k, bytes.slice(k * PG, (k + 1) * PG));
+      i = j + 1;
+    }
+    for (const n of want) { const b = pages.get(n); pages.delete(n); pages.set(n, b); } // mark as recently used
+    for (const n of pages.keys()) { if (pages.size <= Math.max(MAXPAGES, want.size)) break; if (!want.has(n)) pages.delete(n); }
   };
-  const readTarget = async (at, len) => new Uint8Array(await new Blob(parts).slice(at, at + len).arrayBuffer());
+  let outBuf = null; // reused for every window
+  const readTarget = async (at, len) => new Uint8Array(await (await sink.blob()).slice(at, at + len).arrayBuffer());
+  const sint = (buf, at) => { let v = 0, b; do { b = buf[at.v++]; v = v * 128 + (b & 127); } while (b & 128); return v; };
+  const bad = () => new PatchError("The patch doesn't fit this game file. Check it's the right game.");
 
   while (pos < p.length) {
     const win = byte();
-    let seg = null;
+    let seg = null, segAt = 0, slen = 0;
     if (win & 3) {
-      const len = int(), at = int();
-      seg = win & 1 ? await readSource(at, len) : await readTarget(at, len);
+      slen = int(); segAt = int();
+      if (win & 1) { if (segAt > source.size + (64 << 20)) throw new PatchError("This patch is for a different, bigger game file. Check you picked the right game."); }
+      else seg = await readTarget(segAt, slen); // copies from earlier output (rare)
     }
     int(); // length of this window's delta encoding
     const tlen = int(), delta = byte();
@@ -86,103 +123,180 @@ async function applyVcdiff(p, source, onProgress) {
     let sum = null;
     if (win & 4) { sum = ((p[pos] << 24) | (p[pos + 1] << 16) | (p[pos + 2] << 8) | p[pos + 3]) >>> 0; pos += 4; }
     const s0 = pos, s1 = s0 + dataLen, s2 = s1 + instLen, s3 = s2 + addrLen;
-    if (s3 > p.length) throw new PatchError("The patch file is cut short. Try downloading it again.");
+    if (s3 > p.length) throw new PatchError(SHORT);
     pos = s3;
-    // each section may be compressed: a length, then an .xz stream
+    // each section may be compressed: a length, then that section's compressed bytes
     const section = (a, b, bit) => {
       const raw = p.subarray(a, b);
       if (!(delta & bit)) return raw;
       let k = 0, n = 0, x;
       do { x = raw[k++]; n = n * 128 + (x & 127); } while (x & 128);
-      try { return xz[bit].read(raw.subarray(k), n); } catch (e) { throw new PatchError("Couldn't unpack the patch (" + e.message + "). Try downloading it again."); }
+      try { return second === 1 ? undjw(raw.subarray(k), n) : xz[bit].read(raw.subarray(k), n); } catch (e) { throw new PatchError("Couldn't unpack the patch (" + e.message + "). Try downloading it again."); }
     };
     const D = section(s0, s1, 1), I = section(s1, s2, 2), A = section(s2, s3, 4);
-    let d = 0;
-    const iEnd = I.length;
-    const sint = (buf, at) => { let v = 0, b; do { b = buf[at.v++]; v = v * 128 + (b & 127); } while (b & 128); return v; };
-    const ip = { v: 0 }, ap = { v: 0 };
-    const out = new Uint8Array(tlen), slen = seg ? seg.length : 0;
-    const near = [0, 0, 0, 0], same = new Array(768).fill(0);
-    let next = 0, o = 0;
-    const addr = (here, mode) => {
-      let x;
-      if (mode === 0) x = sint(A, ap);
-      else if (mode === 1) x = here - sint(A, ap);
-      else if (mode < 6) x = near[mode - 2] + sint(A, ap);
-      else x = same[(mode - 6) * 256 + A[ap.v++]];
-      near[next] = x; next = (next + 1) & 3; same[x % 768] = x;
-      return x;
-    };
-    const run = (type, size, mode) => {
-      if (type === NOOP) return;
-      if (!size) size = sint(I, ip);
-      if (o + size > tlen) throw new PatchError("The patch doesn't fit this game file. Check it's the right game.");
-      if (type === ADD) { out.set(D.subarray(d, d + size), o); d += size; o += size; }
-      else if (type === RUN) { out.fill(D[d++], o, o + size); o += size; }
-      else {
+    if (!outBuf || outBuf.length < tlen) outBuf = null, outBuf = new Uint8Array(tlen);
+    const out = outBuf.subarray(0, tlen);
+    const fromGame = !seg && slen > 0;
+
+    // dry: only work out which pages of the game are needed
+    const pass = (dry, need) => {
+      const near = [0, 0, 0, 0], same = new Array(768).fill(0), ip = { v: 0 }, ap = { v: 0 };
+      let next = 0, o = 0, d = 0;
+      const addr = (here, mode) => {
+        let x;
+        if (mode === 0) x = sint(A, ap);
+        else if (mode === 1) x = here - sint(A, ap);
+        else if (mode < 6) x = near[mode - 2] + sint(A, ap);
+        else x = same[(mode - 6) * 256 + A[ap.v++]];
+        near[next] = x; next = (next + 1) & 3; same[x % 768] = x;
+        return x;
+      };
+      const run = (type, size, mode) => {
+        if (type === NOOP) return;
+        if (!size) size = sint(I, ip);
+        if (o + size > tlen) throw bad();
+        if (type === ADD) { if (!dry) out.set(D.subarray(d, d + size), o); d += size; o += size; return; }
+        if (type === RUN) { if (!dry) out.fill(D[d], o, o + size); d++; o += size; return; }
         let x = addr(slen + o, mode);
+        if (x < 0 || x >= slen + o) throw bad();
         if (x < slen) {
           const n = Math.min(size, slen - x);
-          out.set(seg.subarray(x, x + n), o); o += n; size -= n; x = slen;
+          if (seg) { if (!dry) out.set(seg.subarray(x, x + n), o); }
+          else if (dry) { for (let pg = Math.floor((segAt + x) / PG), last = Math.floor((segAt + x + n - 1) / PG); pg <= last; pg++) need.add(pg); }
+          else {
+            for (let at = segAt + x, m = n, w = o; m > 0;) {
+              const pg = Math.floor(at / PG), off = at - pg * PG, k = Math.min(m, PG - off);
+              out.set(pages.get(pg).subarray(off, off + k), w); at += k; w += k; m -= k;
+            }
+          }
+          o += n; size -= n; x = slen;
         }
+        if (dry) { o += size; return; }
         for (let k = x - slen; size > 0; size--) out[o++] = out[k++]; // may overlap what it writes
+      };
+      while (ip.v < I.length) {
+        const [t1, z1, m1, t2, z2, m2] = CODE_TABLE[I[ip.v++]];
+        run(t1, z1, m1); run(t2, z2, m2);
       }
+      return o;
     };
-    while (ip.v < iEnd) {
-      const [t1, z1, m1, t2, z2, m2] = CODE_TABLE[I[ip.v++]];
-      run(t1, z1, m1); run(t2, z2, m2);
-    }
-    if (o !== tlen) throw new PatchError("The patch doesn't fit this game file. Check it's the right game.");
-    if (sum != null && adler32(out) !== sum) throw new PatchError("This patch doesn't match your game file. It needs a clean, unmodified copy of the right game and version.");
-    parts.push(new Blob([out])); outLen += tlen;
+    if (fromGame) { const need = new Set(); pass(true, need); await loadPages(need); }
+    const o = pass(false);
+    if (o !== tlen) throw bad();
+    if (sum != null) { checked++; if (adler32(out) !== sum) mismatches++; }
+    await sink.write(new Blob([out]));
     onProgress(pos / p.length);
-    await new Promise((r) => setTimeout(r, 0)); // keep the page responsive
+    await tick();
   }
-  return new Blob(parts, { type: "application/octet-stream" });
+  return { blob: await sink.blob(), mismatches, checked };
 }
 
 // ---------- BPS ----------
 const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
-function crc32(b) { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+function crc32(b, c = 0xFFFFFFFF) { for (let i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 255] ^ (c >>> 8); return c >>> 0; }
+const crcEnd = (c) => (c ^ 0xFFFFFFFF) >>> 0;
 
-async function applyBps(p, src, onProgress) {
+// The game, read in 1 MB pages and kept in a small cache.
+class Pages {
+  constructor(blob, size) { this.blob = blob; this.size = size; this.map = new Map(); }
+  async page(i) {
+    let b = this.map.get(i);
+    if (b) { this.map.delete(i); this.map.set(i, b); return b; }
+    b = await readPadded(this.blob, i * 1048576, Math.min(1048576, Math.max(0, this.size - i * 1048576)));
+    this.map.set(i, b);
+    if (this.map.size > 48) this.map.delete(this.map.keys().next().value);
+    return b;
+  }
+  // copies len bytes from at into out[o]
+  async copy(out, o, at, len) {
+    while (len > 0) {
+      const i = Math.floor(at / 1048576), off = at - i * 1048576, pg = await this.page(i), n = Math.min(len, pg.length - off);
+      if (n <= 0) throw new PatchError("The patch reads past the end of the game. Check it's the right game.");
+      out.set(pg.subarray(off, off + n), o); o += n; at += n; len -= n;
+    }
+  }
+}
+
+// The result, written in 8 MB chunks to the sink. Remembers recent chunks for copies within the result.
+class Out {
+  constructor(sink, total) { this.sink = sink; this.total = total; this.buf = new Uint8Array(Math.min(total, 8 << 20) || 1); this.n = 0; this.flushed = 0; this.crc = 0xFFFFFFFF; this.back = null; }
+  get pos() { return this.flushed + this.n; }
+  async flush() {
+    if (!this.n) return;
+    const chunk = this.buf.subarray(0, this.n);
+    this.crc = crc32(chunk, this.crc);
+    await this.sink.write(new Blob([chunk]));
+    this.back = { at: this.flushed, b: chunk.slice() };
+    this.flushed += this.n; this.n = 0;
+    this.buf = new Uint8Array(Math.min(this.total - this.flushed, 8 << 20) || 1);
+  }
+  async bytes(src, s, len) { // from a Uint8Array
+    while (len > 0) {
+      const n = Math.min(len, this.buf.length - this.n);
+      this.buf.set(src.subarray(s, s + n), this.n); this.n += n; s += n; len -= n;
+      if (this.n === this.buf.length) await this.flush();
+    }
+  }
+  async byteAt(at) { // a byte already written
+    if (at >= this.flushed) return this.buf[at - this.flushed];
+    if (this.back && at >= this.back.at && at < this.back.at + this.back.b.length) return this.back.b[at - this.back.at];
+    const blob = await this.sink.blob(), at0 = Math.max(0, at - (4 << 20));
+    this.back = { at: at0, b: new Uint8Array(await blob.slice(at0, Math.min(this.flushed, at0 + (8 << 20))).arrayBuffer()) };
+    return this.back.b[at - at0];
+  }
+  async push(v) { this.buf[this.n++] = v; if (this.n === this.buf.length) await this.flush(); }
+}
+
+async function applyBps(p, source, onProgress, sink) {
   let pos = 4;
-  const num = () => { let v = 0, sh = 1; for (;;) { const x = p[pos++]; v += (x & 127) * sh; if (x & 128) return v; sh *= 128; v += sh; } };
+  const num = () => { let v = 0, sh = 1; for (;;) { if (pos >= p.length) throw new PatchError(SHORT); const x = p[pos++]; v += (x & 127) * sh; if (x & 128) return v; sh *= 128; v += sh; } };
   const srcSize = num(), tgtSize = num(), meta = num();
   pos += meta;
   const le32 = (at) => (p[at] | (p[at + 1] << 8) | (p[at + 2] << 16) | (p[at + 3] << 24)) >>> 0;
-  if (src.length !== srcSize || crc32(src) !== le32(p.length - 12))
-    throw new PatchError("This patch doesn't match your game file. It needs a clean, unmodified copy of the right game and version.");
-  const out = new Uint8Array(tgtSize), end = p.length - 12;
-  let o = 0, sRel = 0, tRel = 0, n = 0;
+  const end = p.length - 12;
+  // the patch says which game it's for: check (a trimmed copy reads as padded with 0xFF)
+  let c = 0xFFFFFFFF;
+  for (let at = 0; at < srcSize; at += 8 << 20) { c = crc32(await readPadded(source, at, Math.min(8 << 20, srcSize - at)), c); await tick(); }
+  let mismatches = crcEnd(c) !== le32(end) ? 1 : 0;
+  const src = new Pages(source, srcSize), out = new Out(sink, tgtSize);
+  const tmp = new Uint8Array(1 << 20);
+  let sRel = 0, tRel = 0, n = 0;
+  const fromSource = async (at, len) => {
+    while (len > 0) { const k = Math.min(len, tmp.length); await src.copy(tmp, 0, at, k); await out.bytes(tmp, 0, k); at += k; len -= k; }
+  };
   while (pos < end) {
-    const act = num(), cmd = act % 4; let len = Math.floor(act / 4) + 1;
-    if (cmd === 0) { out.set(src.subarray(o, o + len), o); o += len; }
-    else if (cmd === 1) { out.set(p.subarray(pos, pos + len), o); pos += len; o += len; }
+    const act = num(), cmd = act % 4, len = Math.floor(act / 4) + 1;
+    if (out.pos + len > tgtSize) throw new PatchError("The patch doesn't fit this game file. Check it's the right game.");
+    if (cmd === 0) await fromSource(out.pos, len);
+    else if (cmd === 1) { await out.bytes(p, pos, len); pos += len; }
     else {
       const d = num(), off = (d & 1 ? -1 : 1) * Math.floor(d / 2);
-      if (cmd === 2) { sRel += off; out.set(src.subarray(sRel, sRel + len), o); sRel += len; o += len; }
-      else { tRel += off; while (len--) out[o++] = out[tRel++]; }
+      if (cmd === 2) { sRel += off; await fromSource(sRel, len); sRel += len; }
+      else { tRel += off; for (let k = 0; k < len; k++) await out.push(await out.byteAt(tRel++)); }
     }
-    if (++n % 200000 === 0) { onProgress(pos / end); await new Promise((r) => setTimeout(r, 0)); }
+    if (++n % 50000 === 0) { onProgress(pos / end); await tick(); }
   }
-  if (crc32(out) !== le32(p.length - 8)) throw new PatchError("Patching went wrong: the result doesn't match. Try downloading the patch again.");
-  return new Blob([out], { type: "application/octet-stream" });
+  await out.flush();
+  if (out.pos !== tgtSize) throw new PatchError("The patch doesn't fit this game file. Check it's the right game.");
+  if (crcEnd(out.crc) !== le32(end + 4)) mismatches++;
+  return { blob: await sink.blob(), mismatches, checked: 2 };
 }
 
-// ---------- IPS ----------
-function applyIps(p, src) {
-  let out = new Uint8Array(src), pos = 5;
+// ---------- IPS (small patches, mostly Game Boy Advance) ----------
+async function applyIps(p, source, sink) {
+  let out = new Uint8Array(await source.arrayBuffer()), pos = 5;
   const grow = (n) => { if (n > out.length) { const b = new Uint8Array(n); b.set(out); out = b; } };
   while (pos + 3 <= p.length) {
     if (p[pos] === 0x45 && p[pos + 1] === 0x4F && p[pos + 2] === 0x46) { // "EOF"
       if (pos + 6 <= p.length) { const t = (p[pos + 3] << 16) | (p[pos + 4] << 8) | p[pos + 5]; out = out.slice(0, t); }
       break;
     }
+    if (pos + 5 > p.length) throw new PatchError(SHORT);
     const at = (p[pos] << 16) | (p[pos + 1] << 8) | p[pos + 2], size = (p[pos + 3] << 8) | p[pos + 4];
     pos += 5;
     if (size) { grow(at + size); out.set(p.subarray(pos, pos + size), at); pos += size; }
     else { const n = (p[pos] << 8) | p[pos + 1], v = p[pos + 2]; pos += 3; grow(at + n); out.fill(v, at, at + n); }
   }
-  return new Blob([out], { type: "application/octet-stream" });
+  await sink.write(new Blob([out]));
+  return { blob: await sink.blob(), mismatches: 0, checked: 0 };
 }

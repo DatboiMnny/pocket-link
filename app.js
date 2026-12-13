@@ -18,7 +18,7 @@ const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const BUTTONS = ["a", "b", "select", "start", "right", "left", "up", "down", "r", "l"];
 const GAMES = "/data/games/", SAVES = "/data/saves/", LINKDIR = "/data/link/";
-const VERSION = "2026.12.13-2";
+const VERSION = "2026.12.13-3";
 const PEER_PREFIX = "pocketlink-";
 // Optional self-hosted PeerJS server: ?peerserver=host:port (used for testing). Default is the free PeerJS cloud.
 const PEER_OPTS = (() => {
@@ -939,9 +939,19 @@ $("#bb2Build").onclick = async () => {
   if (bb2.busy) return;
   bb2.busy = true; bb2Render();
   const say = (t) => ($("#bb2Status").textContent = t);
+  const sink = DSS.partSink("bb2");
+  let lock = null;
+  try { lock = await navigator.wakeLock?.request("screen"); } catch {}
   try {
-    say("Building… 0%");
-    const out = await applyPatch(bb2.patch, bb2.src, (f) => say(`Building… ${Math.floor(f * 100)}%`));
+    say("Building… 0%. Keep this screen open.");
+    await sink.clear();
+    const res = await applyPatch(bb2.patch, bb2.src, (f) => say(`Building… ${Math.floor(f * 100)}%. Keep this screen open.`), sink);
+    if (res.mismatches) {
+      // like the "checksum validation" switch in desktop patchers: the player decides
+      const ok = confirm(`The result doesn't exactly match what the patch expects (${res.mismatches} of ${res.checked} checks). This usually means your Black 2 is a slightly different copy (for example a different dump or revision). It may still work.\n\nKeep it and try it anyway?`);
+      if (!ok) { say("Cancelled. Try a clean, unmodified US copy of Black 2."); return; }
+    }
+    const out = res.blob;
     const head = new Uint8Array(await out.slice(0, 0x400).arrayBuffer());
     if (!DSS.looksLikeDS(head)) throw new PatchError("The result isn't a DS game. Check you picked the right patch.");
     say("Saving it on this phone…");
@@ -955,7 +965,11 @@ $("#bb2Build").onclick = async () => {
   } catch (e) {
     console.error(e);
     say(e instanceof PatchError ? e.message : "Couldn't build the game: " + (e?.message || e) + (/memory|allocation/i.test(e?.message) ? " (the phone ran out of memory)" : ""));
-  } finally { bb2.busy = false; bb2Render(); }
+  } finally {
+    bb2.busy = false; bb2Render();
+    try { await lock?.release(); } catch {}
+    sink.clear().catch(() => {});
+  }
 };
 // patches often come zipped: take the first .xdelta/.bps/.ips inside
 async function unzipPatch(bytes) {
