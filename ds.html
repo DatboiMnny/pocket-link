@@ -14,7 +14,8 @@
   .ejs_menu_bar,.ejs_virtualGamepad_parent,.ejs_virtualGamepad_open,.ejs_context_menu,.ejs_message,.ejs_start_button,.ejs_popup_container,.ejs_settings_parent{display:none!important}
   .ejs_parent,.ejs_canvas_parent{background:#000!important}
   .ejs_canvas{image-rendering:auto}
-  #msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:20px;text-align:center;color:#d8f0a8;font:16px/1.4 ui-monospace,Menlo,monospace;pointer-events:none}
+  #msg{position:absolute;inset:0;z-index:10;background:rgba(0,0,0,.75);display:flex;align-items:center;justify-content:center;padding:20px;text-align:center;color:#d8f0a8;font:16px/1.4 ui-monospace,Menlo,monospace;pointer-events:none;white-space:pre-line}
+  #msg[hidden]{display:none}
 </style>
 </head>
 <body>
@@ -87,6 +88,7 @@
     "desmume_screens_gap": "0",
     "desmume_pointer_type": "touch",
     "desmume_frameskip": "0",
+    "desmume_load_to_memory": "disabled", // read the game from its file as needed, not a second copy
     "virtual-gamepad": "disabled",
     "save-state-location": "browser",
   };
@@ -96,6 +98,17 @@
   // browser's emulator storage was cleared): put it in place before the game starts and reads it.
   window.EJS_ready = () => {
     window.EJS_emulator.on("saveDatabaseLoaded", (FS) => {
+      // The game is downloaded into memory, then written into the emulator's file system, which
+      // normally copies it: two copies of a 512 MB game (Black 2) is more than an iPhone allows.
+      // Let the file system keep the downloaded bytes instead of copying them.
+      if (!FS.__plOwn) {
+        const wf = FS.writeFile;
+        FS.writeFile = function (path, data, opts = {}) {
+          if (ArrayBuffer.isView(data) && data.byteLength > (16 << 20)) opts = { ...opts, canOwn: true };
+          return wf.call(this, path, data, opts);
+        };
+        FS.__plOwn = true;
+      }
       if (!P.save || !P.save.length) return;
       try {
         try { FS.mkdir(SAVE_DIR); } catch {}
@@ -118,11 +131,20 @@
     clearInterval(saveTimer);
     saveTimer = setInterval(flushSave, 5000);
     if (ff > 1) window.DS.setFF(ff);
+    // if the phone takes the graphics away (low memory), the screen goes blank: say so
+    E.canvas?.addEventListener("webglcontextlost", () => say("The DS screen stopped because the phone ran low on memory. Close other apps, then quit and start the game again."));
     P.onStarted?.();
   };
   // EmulatorJS shows errors inside its own (hidden) interface; surface them here too.
   const origError = console.error;
-  console.error = (...a) => { origError(...a); if (!E?.started) P.onError?.(String(a[0])); };
+  console.error = (...a) => {
+    origError(...a);
+    if (E?.started) return;
+    const m = String(a[0]?.message || a[0] || "");
+    P.onError?.(m);
+    if (/memory|alloc|range|failed|error/i.test(m)) say("Couldn't start the game: " + m.slice(0, 160) + (/memory|alloc|range/i.test(m) ? "\n\nThe phone may be out of memory. Close other apps and try again." : ""));
+  };
+  addEventListener("unhandledrejection", (e) => { if (!E?.started) say("Couldn't start the game: " + String(e.reason?.message || e.reason).slice(0, 160)); });
   // Stylus: the core reads both touches and the mouse, but places touches wrongly on high-density
   // screens (every phone). So touches are stopped here and replayed as mouse events, which it reads
   // as the stylus (absolute position, held while the button is down).
