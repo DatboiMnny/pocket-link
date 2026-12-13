@@ -11,6 +11,7 @@ import { captureWasmMemory, createGbaMemory } from "./gbamem.js";
 import { patchShinyOdds, createShinyWatch, SHINY_ODDS } from "./shiny.js";
 import { createTogether } from "./together.js";
 import { applyPatch, patchKind, PatchError } from "./patch.js";
+import { is7z, extract7z, ArchiveError } from "./sevenz.js";
 
 captureWasmMemory(); // must run before the emulator starts, so the shiny alert can read the game
 
@@ -18,7 +19,7 @@ const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const BUTTONS = ["a", "b", "select", "start", "right", "left", "up", "down", "r", "l"];
 const GAMES = "/data/games/", SAVES = "/data/saves/", LINKDIR = "/data/link/";
-const VERSION = "2026.12.13-3";
+const VERSION = "2026.12.13-4";
 const PEER_PREFIX = "pocketlink-";
 // Optional self-hosted PeerJS server: ?peerserver=host:port (used for testing). Default is the free PeerJS cloud.
 const PEER_OPTS = (() => {
@@ -526,6 +527,32 @@ async function unzipGame(bytes, want = (n) => /\.(gba|gbc|gb|nds)$/i.test(n)) {
   throw new Error("no game in zip");
 }
 
+// Unpacks a .7z without holding it in memory. A DS game goes straight into storage, in pieces;
+// anything else (a GBA game, a patch) comes back as bytes.
+const isGameName = (n) => /\.(gba|gbc|gb|nds)$/i.test(n);
+async function open7z(file, want, onProgress) {
+  const sink = DSS.partSink("x7");
+  await sink.clear();
+  try {
+    let last = -1;
+    const r = await extract7z(file, want, sink, (f) => { const pc = Math.floor(f * 100); if (pc !== last) { last = pc; onProgress?.(pc); } });
+    const blob = await sink.blob();
+    const head = new Uint8Array(await blob.slice(0, 0x400).arrayBuffer());
+    if (DSS.looksLikeDS(head)) {
+      let name = safeName(r.name);
+      if (!/\.nds$/i.test(name)) name = base(name) + ".nds";
+      const meta = await DSS.putGameBlob(name, blob);
+      dsGames.set(name, meta); idCache.delete(name);
+      refreshLists();
+      return { name, ds: true };
+    }
+    return { name: r.name, bytes: new Uint8Array(await blob.arrayBuffer()) };
+  } finally {
+    sink.clear().catch(() => {});
+  }
+}
+const head8 = async (f) => new Uint8Array(await f.slice(0, 8).arrayBuffer());
+
 $("#addGameBtn").onclick = () => $("#romInput").click();
 // What kind of file is this, judged by its bytes (some phone pickers drop or change the file name).
 function sniff(bytes) {
@@ -541,16 +568,27 @@ $("#romInput").onchange = async (e) => {
   if (!M) { input.value = ""; return toast("Still starting up. Try again in a moment.", 3000); }
   toast("Adding game…", 20000);
   try {
-    // read before clearing the picker: on some iPhones clearing it first loses the file
-    let bytes = await readFile(f);
-    input.value = "";
-    let name = f.name || "game";
+    let bytes, name = f.name || "game";
+    if (is7z(await head8(f))) {
+      // unpack before clearing the picker: on some iPhones clearing it first loses the file
+      let lock = null;
+      try { lock = await navigator.wakeLock?.request("screen"); } catch {}
+      toast("Unpacking the .7z… 0%", 600000);
+      const r = await open7z(f, isGameName, (pc) => toast(`Unpacking the .7z… ${pc}%. Keep this screen open.`, 600000)).finally(() => lock?.release().catch(() => {}));
+      input.value = "";
+      if (r.ds) return toast("Added " + pretty(r.name), 3000);
+      ({ name, bytes } = r);
+    } else {
+      // read before clearing the picker: on some iPhones clearing it first loses the file
+      bytes = await readFile(f);
+      input.value = "";
+    }
     let kind = sniff(bytes) || (/\.gba$/i.test(name) ? "gba" : /\.gbc?$/i.test(name) ? "gb" : /\.nds$/i.test(name) ? "nds" : null);
     if (kind === "zip") {
       ({ name, bytes } = await unzipGame(bytes));
       kind = sniff(bytes) || "gba";
     }
-    if (!kind) return toast("That doesn't look like a GBA or DS game file (.gba, .nds, or a .zip with one inside).", 4000);
+    if (!kind) return toast("That doesn't look like a GBA or DS game file (.gba, .nds, or a .zip or .7z with one inside).", 4000);
     name = safeName(name.split("/").pop());
     if (kind === "nds") {
       if (!/\.nds$/i.test(name)) name = base(name) + ".nds";
@@ -570,7 +608,7 @@ $("#romInput").onchange = async (e) => {
   } catch (err) {
     console.error(err);
     input.value = "";
-    toast(err && /zip/.test(err.message) ? "Couldn't open that zip. Try unzipping it first and adding the .gba." : "Couldn't add that file: " + (err?.message || err), 5000);
+    toast(err instanceof ArchiveError ? err.message : err && /zip/.test(err.message) ? "Couldn't open that zip. Try unzipping it first and adding the .gba." : "Couldn't add that file: " + (err?.message || err), 5000);
   }
 };
 $("#importSaveBtn").onclick = () => $("#saveInput").click();
@@ -903,13 +941,18 @@ function bb2Render() {
   if (!$("#bb2")) return;
   const have = black2s();
   $("#bb2UseHave").hidden = !have.length || !!bb2.src;
-  $("#bb2SrcInfo").textContent = bb2.src ? "✓ " + bb2.srcName : "A clean, unmodified US copy (.nds), backed up from a cartridge you own.";
-  $("#bb2PatchInfo").textContent = bb2.patch ? "✓ " + bb2.patchName : "From Boundless Black 2's official release: a .xdelta, .bps or .ips file.";
+  $("#bb2SrcInfo").textContent = bb2.src ? "✓ " + bb2.srcName : "A clean, unmodified US copy (.nds, or a .7z with it inside), backed up from a cartridge you own.";
+  $("#bb2PatchInfo").textContent = bb2.patch ? "✓ " + bb2.patchName : "From Boundless Black 2’s official release: a .xdelta, .bps or .ips file (zipped or .7z is fine).";
   $("#bb2Build").disabled = !bb2.src || !bb2.patch || bb2.busy;
 }
 async function bb2SetSource(blob, name) {
   const head = new Uint8Array(await blob.slice(0, 0x400).arrayBuffer());
-  if (!DSS.looksLikeDS(head)) return toast("That isn't a DS game file (.nds).", 4000);
+  if (!DSS.looksLikeDS(head)) {
+    const tag = String.fromCharCode(...head.subarray(0, 4));
+    if (tag.startsWith("PK")) return toast("That's a .zip. Add it with Add game on the home screen first, then come back and tap “Use my Black 2”.", 6000);
+    if (tag === "Rar!") return toast("Pocket Link can't open .rar files. Unpack it first, or use a .7z or the .nds itself.", 6000);
+    return toast("That isn't a DS game file (.nds or .7z).", 4000);
+  }
   const { code } = DSS.readHeader(head);
   if (!code.startsWith("IRE")) return toast(code.startsWith("IRD") ? "That's White 2. Boundless needs Pokémon Black 2." : "That isn't Pokémon Black 2.", 4000);
   bb2.src = blob; bb2.srcName = name + (code === "IREO" ? " (US)" : "");
@@ -923,12 +966,46 @@ $("#bb2UseHave").onclick = async () => {
   bb2SetSource(blob, pretty(name));
 };
 $("#bb2PickSrc").onclick = () => $("#bb2SrcInput").click();
-$("#bb2SrcInput").onchange = (e) => { const f = e.target.files?.[0]; if (f) bb2SetSource(f, f.name); setTimeout(() => (e.target.value = ""), 0); };
+$("#bb2SrcInput").onchange = async (e) => {
+  const input = e.target, f = input.files?.[0];
+  if (!f) return;
+  if (!(await is7zFile(f))) { bb2SetSource(f, f.name); setTimeout(() => (input.value = ""), 0); return; }
+  // a .7z: unpack it (it's also added to your games), then use what's inside
+  bb2.busy = true; bb2Render();
+  let lock = null;
+  try { lock = await navigator.wakeLock?.request("screen"); } catch {}
+  try {
+    $("#bb2SrcInfo").textContent = "Unpacking… 0%";
+    const r = await open7z(f, (n) => /\.nds$/i.test(n), (pc) => ($("#bb2SrcInfo").textContent = `Unpacking… ${pc}%. Keep this screen open.`));
+    input.value = "";
+    if (!r.ds) { bb2.busy = false; bb2Render(); return toast("There's no DS game in that .7z.", 4000); }
+    bb2.busy = false;
+    bb2SetSource(await DSS.getGameBlob(r.name), pretty(r.name));
+  } catch (err) {
+    console.error(err);
+    input.value = "";
+    toast(err instanceof ArchiveError ? err.message : "Couldn't unpack that file: " + (err?.message || err), 6000);
+  } finally {
+    bb2.busy = false; bb2Render();
+    try { await lock?.release(); } catch {}
+  }
+};
+const is7zFile = async (f) => is7z(await head8(f).catch(() => new Uint8Array(0)));
 $("#bb2PickPatch").onclick = () => $("#bb2PatchInput").click();
 $("#bb2PatchInput").onchange = async (e) => {
   const f = e.target.files?.[0];
   if (!f) return;
-  let bytes = await readFile(f);
+  let bytes;
+  if (await is7zFile(f)) {
+    try {
+      const parts = [];
+      await extract7z(f, (n) => /\.(xdelta|vcdiff|bps|ips)$/i.test(n), { write: async (b) => parts.push(b), blob: async () => new Blob(parts) });
+      bytes = new Uint8Array(await new Blob(parts).arrayBuffer());
+    } catch (err) {
+      e.target.value = "";
+      return toast(err instanceof ArchiveError ? err.message : "Couldn't unpack that file: " + (err?.message || err), 6000);
+    }
+  } else bytes = await readFile(f);
   e.target.value = "";
   if (sniff(bytes) === "zip") { try { bytes = await unzipPatch(bytes); } catch { return toast("Couldn't find a patch file in that zip. Unzip it and pick the .xdelta inside.", 5000); } }
   if (!patchKind(bytes)) return toast("That isn't a patch file Pocket Link can read (.xdelta, .bps or .ips).", 4500);

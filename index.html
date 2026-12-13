@@ -11,7 +11,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="style.css?v=2026.12.13-3">
+<link rel="stylesheet" href="style.css?v=2026.12.13-4">
 <!-- GitHub Pages can't send the headers the emulator's threads need; this service worker adds them. -->
 <script src="coi-serviceworker.js"></script>
 </head>
@@ -65,7 +65,7 @@
 
     <div class="glass card">
       <div class="card-head"><h2>Your games</h2><button class="btn primary" id="addGameBtn">Add game</button></div>
-      <p class="hint">Tap <b>Start</b> on a game to play it. Each game keeps its own save. Add more with <b>Add game</b> (.gba, .nds or .zip); files stay on this phone. DS games are big (up to 256 MB), so adding one takes a moment.</p>
+      <p class="hint">Tap <b>Start</b> on a game to play it. Each game keeps its own save. Add more with <b>Add game</b> (.gba, .nds, .zip or .7z); files stay on this phone. DS games are big (up to 256 MB), so adding one takes a moment.</p>
       <ul id="gameList" class="list"></ul>
       <label class="switch"><input type="checkbox" id="mixToggle"><span class="track"></span><span class="txt"><b>Mixed regions</b><small>One Kanto, one Hoenn. FireRed and LeafGreen each get both versions' wild Pokémon, and Ruby, Sapphire and Emerald each get all three versions'. Your game file and saves aren't changed.</small></span></label>
       <div id="regionVersions" class="regver"></div>
@@ -325,6 +325,6 @@
 <div id="fWait" class="fpop" hidden role="dialog" aria-live="polite"><div class="wmcard"><b class="wm-h">Link cable</b><p class="wm-say"></p><div class="wm-btns"><button class="wm-opt" id="fWaitCancel">Cancel</button></div></div></div>
 <div id="toast" class="toast" hidden></div>
 </div>
-<script type="module" src="app.js?v=2026.12.13-3"></script>
+<script type="module" src="app.js?v=2026.12.13-4"></script>
 </body>
 </html>

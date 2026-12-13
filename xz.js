@@ -64,8 +64,8 @@ export class XzStream {
   }
 }
 
-class Lzma {
-  constructor() { this.lc = 3; this.lp = 0; this.pb = 2; this.lit = null; }
+export class Lzma {
+  constructor() { this.lc = 3; this.lp = 0; this.pb = 2; this.lit = null; this.pend = 0; }
   props(b) { this.lc = b % 9; b = (b / 9) | 0; this.lp = b % 5; this.pb = (b / 5) | 0; this.lit = null; }
   resetState() {
     const P = (n) => new Uint16Array(n).fill(1024);
@@ -74,7 +74,7 @@ class Lzma {
     this.posSlot = P(256); this.posDec = P(115); this.align = P(16);
     this.lenC = P(2); this.lenLow = P(128); this.lenMid = P(128); this.lenHigh = P(256);
     this.repC = P(2); this.repLow = P(128); this.repMid = P(128); this.repHigh = P(256);
-    this.state = 0; this.r0 = this.r1 = this.r2 = this.r3 = 0;
+    this.state = 0; this.r0 = this.r1 = this.r2 = this.r3 = 0; this.pend = 0;
   }
   rc(src, ip) { this.src = src; this.ip = ip + 5; this.range = 0xFFFFFFFF; this.code = ((src[ip + 1] << 24) | (src[ip + 2] << 16) | (src[ip + 3] << 8) | src[ip + 4]) >>> 0; }
   bit(p, i) {
@@ -117,6 +117,8 @@ class Lzma {
     const out = this.out, end = this.pos + n, pbm = (1 << this.pb) - 1, lpm = (1 << this.lp) - 1, lc = this.lc;
     if (!this.lit) throw new Error("no LZMA properties");
     const off = this.total - this.base;
+    // the rest of a match cut off by the end of the last call (only when output is asked for in steps)
+    while (this.pend > 0 && this.pos < end) { out[this.pos] = out[this.pos - this.r0 - 1]; this.pos++; this.pend--; }
     while (this.pos < end) {
       const tp = off + this.pos, ps = tp & pbm, st = this.state;
       if (!this.bit(this.isMatch, (st << 4) + ps)) {
@@ -162,7 +164,9 @@ class Lzma {
       len += 2;
       const from = this.pos - this.r0 - 1;
       if (from < 0) throw new Error("bad distance");
-      for (let k = 0; k < len && this.pos < end; k++) out[this.pos++] = out[from + k];
+      let k = 0;
+      for (; k < len && this.pos < end; k++) out[this.pos++] = out[from + k];
+      this.pend = len - k;
     }
   }
 }
