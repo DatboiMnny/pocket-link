@@ -601,3 +601,53 @@ html.playing body{background:#bdbab2}
 .view.play.skin.nomenu .playbar{display:flex;position:absolute;top:env(safe-area-inset-top);left:0;right:0;z-index:6;padding:6px 8px;background:none;pointer-events:none}
 .view.play.skin.nomenu .playbar>*{visibility:hidden}
 .view.play.skin.nomenu .playbar #menuBtn,.view.play.skin.nomenu .playbar #dsMenuBtn{visibility:visible;pointer-events:auto;opacity:.65}
+/* ===== Friends tab: trainer card, add row, friend cards that open up ===== */
+.fview .top{align-items:center}
+.fview .top .fstate{margin-left:auto;padding:4px 10px;border:2px solid #283028;border-radius:999px;background:#f8f8f8;font:400 17px/1 var(--crtfont);color:#383838}
+.tcard{padding:10px 12px;margin-bottom:10px}
+.tcard .tc-name,.tcard .tc-code{margin-top:0;align-items:center;padding:5px 10px}
+.tcard .tc-code{margin-top:8px}
+.tc-name b,.tc-code b{font-size:26px}
+.tc-share{margin-left:auto;padding:6px 12px;border:2px solid #283028;border-radius:6px;background:#f05030;color:#fff;font:400 19px/1 var(--crtfont);letter-spacing:.06em;text-transform:uppercase;cursor:pointer;box-shadow:0 2px 0 #283028}
+.tc-share:active{transform:translateY(2px);box-shadow:none}
+.fview>.fadd{margin:0 0 12px;padding:6px 6px 6px 8px;background:#f8f8f8;border:3px solid #283028;border-radius:8px;box-shadow:0 3px 0 var(--ink)}
+.fview>.fadd input{-webkit-appearance:none;appearance:none;box-shadow:none;border:0;border-radius:0;padding:4px 4px;font-size:22px;background:transparent}
+.fview>.fadd input:focus{outline:none}
+.fview .fbox{margin-bottom:12px;padding:10px 12px}
+.fview .wm-h small{font-size:17px;color:#787878;letter-spacing:.02em;margin-left:6px;text-transform:none}
+.flist li.fcard{display:block;padding:0;border-top:2px dashed #d0d0d8}
+.flist li.fcard:first-child{border-top:0}
+.fhead{display:flex;align-items:center;gap:10px;width:100%;padding:8px 2px;border:0;background:none;text-align:left;cursor:pointer;color:inherit}
+.fhead:active{background:#eeeef4}
+.fdot.on.play{background:#58b0f8}
+.fpeek{display:flex;gap:0;flex:none}
+.fpeek .fball{width:16px;height:16px;flex-basis:16px}
+.fchev{flex:none;font:400 26px/1 var(--crtfont);color:#888;transition:transform .15s}
+.fcard.open .fchev{transform:rotate(90deg)}
+.fcard:not(.online) .fmn b{color:#686868}
+.fbody{padding:0 0 8px 22px;display:grid;gap:8px}
+.fgame{padding:6px 8px;border:2px solid #d0d0d8;border-radius:6px;background:#fff}
+.fgame.now{border-color:#58b0f8;box-shadow:inset 3px 0 0 #58b0f8}
+.fghead{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.fghead b{font:400 20px/1.05 var(--crtfont);color:#283028;letter-spacing:.02em}
+.fghead em{margin-left:6px;padding:1px 5px;border-radius:4px;background:#58b0f8;color:#fff;font:400 14px/1 var(--crtfont);font-style:normal;vertical-align:2px}
+.fgame>small{display:block;margin-top:2px;font:400 16px/1.15 var(--crtfont);color:#686868}
+.fbadges{display:flex;gap:2px;flex:none}
+.fbadges i{width:9px;height:9px;border:1.5px solid #283028;border-radius:50%;background:#e0e0e8}
+.fbadges i.got{background:#f8c030}
+.fparty{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px 6px;margin-top:6px}
+.fpmon{display:flex;align-items:center;gap:3px;min-width:0;padding:2px 0;border:0;background:none;font:400 16px/1 var(--crtfont);color:#383838;text-align:left}
+button.fpmon{cursor:pointer;border-radius:4px}
+button.fpmon:active{background:#eeeef4}
+.fpmon .fball{width:18px;height:18px;flex-basis:18px}
+.fpmon span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fpmon i{font-style:normal;color:#888;font-size:14px;flex:none}
+.fpmon.shiny span{color:#b07800}
+.fview .fbtns{margin:0}
+.fview .fbtns .fremove{margin-left:auto;color:#888}
+.fmore summary{cursor:pointer;list-style:none;display:flex;justify-content:space-between;align-items:center}
+.fmore summary::-webkit-details-marker{display:none}
+.fmore summary::after{content:"›";font:400 26px/1 var(--crtfont);color:#888;transition:transform .15s}
+.fmore[open] summary::after{transform:rotate(90deg)}
+.fmore #fMine{display:grid;gap:8px;margin-top:6px}
+.fnote{margin:6px 0 0;font:400 16px/1.15 var(--crtfont);color:#787878}

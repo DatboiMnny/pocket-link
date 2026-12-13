@@ -11,7 +11,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="style.css?v=2026.12.13-11">
+<link rel="stylesheet" href="style.css?v=2026.12.13-12">
 <!-- GitHub Pages can't send the headers the emulator's threads need; this service worker adds them. -->
 <script src="coi-serviceworker.js"></script>
 </head>
@@ -100,25 +100,21 @@
 
   <!-- ===== Friends ===== -->
   <section id="friends" class="view fview">
-    <header class="top"><button class="btn icon" data-home>‹</button><h1>Friends</h1></header>
+    <header class="top"><button class="btn icon" data-home>‹</button><h1>Friends</h1><span class="fstate"><i id="fState" class="fdot off"></i><span id="fStateText">Offline</span></span></header>
     <div class="tcard">
-      <div class="tc-top"><span>TRAINER CARD</span><span class="fstate"><i id="fState" class="fdot off"></i><span id="fStateText">Offline</span></span></div>
       <div class="tc-name"><span>NAME</span><b id="fName">TRAINER</b><button class="tc-edit" id="fRename" aria-label="Change name">✎</button></div>
-      <div class="tc-code"><span>FRIEND CODE</span><b id="fCode">---- ----</b></div>
-      <button class="wm-opt primary" id="fCopy">Send my code</button>
+      <div class="tc-code"><span>CODE</span><b id="fCode">---- ----</b><button class="tc-share" id="fCopy">Share</button></div>
     </div>
-    <div class="fbox">
-      <b class="wm-h">Add a friend</b>
-      <div class="fadd"><input id="fAddCode" maxlength="9" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="FRIEND CODE"><button class="wm-opt primary" id="fAddBtn">Add</button></div>
-    </div>
+    <div class="fadd"><input id="fAddCode" maxlength="9" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="FRIEND'S CODE" aria-label="Friend's code"><button class="wm-opt primary" id="fAddBtn">Add</button></div>
     <div class="fbox" id="fRequestsBox" hidden><b class="wm-h">Friend requests</b><ul class="flist" id="fRequests"></ul></div>
-    <div class="fbox"><b class="wm-h">Friends</b><p class="wm-say small">Friends show as online while they have Pocket Link open. Trade and Battle open a link cable between you: then both go to the 2nd floor of a Pokémon Center.</p><ul class="flist" id="fList"></ul>
-      <label class="fsw ftog"><input type="checkbox" id="fTogether" checked> Play together: friends in the same game see me walking around (FireRed/LeafGreen, Ruby/Sapphire, Emerald)</label></div>
-    <div class="fbox">
-      <b class="wm-h">My team</b>
-      <div class="fteamhead"><select id="fTeamRegion"></select><label class="fsw"><input type="checkbox" id="fShare"> Friends can see it</label></div>
-      <ul class="flist" id="fTeam"></ul>
-    </div>
+    <div class="fbox flistbox"><b class="wm-h">Friends <small id="fCount"></small></b><ul class="flist" id="fList"></ul></div>
+    <details class="fbox fmore" id="fMe"><summary class="wm-h">What friends see</summary><p class="fnote">Tap a Pokémon to show it to your online friends.</p><div id="fMine"></div></details>
+    <details class="fbox fmore"><summary class="wm-h">Privacy</summary>
+      <label class="fsw ftog"><input type="checkbox" id="fActivity" checked> What I'm playing and my progress (badges, Pokédex, play time)</label>
+      <label class="fsw ftog"><input type="checkbox" id="fShare" checked> My party</label>
+      <label class="fsw ftog"><input type="checkbox" id="fTogether" checked> Play together: friends in the same game see me walking around (FireRed/LeafGreen, Ruby/Sapphire, Emerald)</label>
+      <p class="fnote">Friends see you while you both have Pocket Link open. Trade and Battle open a link cable: then both go to the 2nd floor of a Pokémon Center.</p>
+    </details>
   </section>
 
   <!-- ===== Pokémon Unbound setup ===== -->
@@ -277,6 +273,7 @@
         <div class="slots" id="slots"></div>
       </div>
       <label id="ctrlRow">Controls<select id="ctrlSel"><option value="classic">Classic handheld</option><option value="full">Full screen (see-through buttons)</option></select></label>
+      <label id="hapticRow">Vibration (haptics)<select id="hapticSel"><option value="light">On</option><option value="strong">Strong</option><option value="off">Off</option></select></label>
       <label id="shaderRow">Screen effect (shader)<select id="shaderSel"></select></label>
       <p class="hint" id="shinyHunt" hidden></p>
       <div class="row">
@@ -343,6 +340,6 @@
 <div id="fWait" class="fpop" hidden role="dialog" aria-live="polite"><div class="wmcard"><b class="wm-h">Link cable</b><p class="wm-say"></p><div class="wm-btns"><button class="wm-opt" id="fWaitCancel">Cancel</button></div></div></div>
 <div id="toast" class="toast" hidden></div>
 </div>
-<script type="module" src="app.js?v=2026.12.13-11"></script>
+<script type="module" src="app.js?v=2026.12.13-12"></script>
 </body>
 </html>

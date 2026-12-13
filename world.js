@@ -220,17 +220,22 @@ export function decodeText(b, o, n) {
 const ORDER = ["GAEM", "GAME", "GEAM", "GEMA", "GMAE", "GMEA", "AGEM", "AGME", "AEGM", "AEMG", "AMGE", "AMEG",
   "EGAM", "EGMA", "EAGM", "EAMG", "EMGA", "EMAG", "MGAE", "MGEA", "MAGE", "MAEG", "MEGA", "MEAG"];
 // Reads one 100-byte party Pokémon. Returns { species, level, nick, egg, shiny } or null.
-function readMon(b, o, SPECIES) {
+function readMon(b, o, SPECIES, maxSpecies = 411) {
   const pid = u32(b, o), otid = u32(b, o + 4);
   if (!pid && !otid) return null;
+  // the 48 data bytes must add up to the stored checksum (after decrypting), or it isn't a real Pokémon
+  { const k = (pid ^ otid) >>> 0; let sum = 0;
+    for (let i = 0; i < 48; i += 4) { const w = (u32(b, o + 32 + i) ^ k) >>> 0; sum = (sum + (w & 0xFFFF) + (w >>> 16)) & 0xFFFF; }
+    if (sum !== u16(b, o + 28)) return null; }
   const key = (pid ^ otid) >>> 0, gi = ORDER[pid % 24].indexOf("G"), mi = ORDER[pid % 24].indexOf("M");
   const word = (sub, off) => (u32(b, o + 32 + sub * 12 + off) ^ key) >>> 0;
   const species = word(gi, 0) & 0xFFFF;
   const egg = !!(b[o + 19] & 4) || !!((word(mi, 4) >>> 30) & 1);
   // shiny: trainer ID ^ secret ID ^ personality halves < 8
   const shiny = (((otid & 0xFFFF) ^ (otid >>> 16) ^ (pid & 0xFFFF) ^ (pid >>> 16)) & 0xFFFF) < 8;
-  if (!species || species > 411) return null;
-  return { species, name: egg ? "Egg" : SPECIES[species], level: b[o + 84], nick: egg ? "Egg" : decodeText(b, o + 8, 10), egg, shiny };
+  if (!species || species > maxSpecies) return null;
+  const name = typeof SPECIES === "function" ? SPECIES(species) : SPECIES[species];
+  return { species, name: egg ? "Egg" : name || "Pokémon #" + species, level: b[o + 84], nick: egg ? "Egg" : decodeText(b, o + 8, 10), egg, shiny };
 }
 // The trainer on this save: { name, gender, id, party: [...] }
 export function readTrainer(bytes, gameName, SPECIES) {
@@ -248,4 +253,75 @@ export function readTrainer(bytes, gameName, SPECIES) {
     if (m) party.push(m);
   }
   return { name: decodeText(bytes, s0, 7), gender: bytes[s0 + 8] ? "f" : "m", id: u16(bytes, s0 + 10), party };
+}
+
+// ---------- progress (for friends) ----------
+// From pret: SaveBlock2 holds play time (0x0E) and the Pokédex (0x18: owned flags at +0x10, seen at +0x44,
+// one bit per national number). Badges and "beat the game" are system flags in SaveBlock1.
+const BADGE_FLAG = { frlg: 0x820, rs: 0x807, e: 0x867 };
+const CLEAR_FLAG = { frlg: 0x82C, rs: 0x804, e: 0x864 };
+function countBits(b, o, n) { let c = 0; for (let i = 0; i < n; i++) if ((b[o + (i >> 3)] >> (i & 7)) & 1) c++; return c; }
+// fam: "frlg" | "rs" | "e". basic: only name and play time (a fan game that may move the rest).
+export function readProgress(bytes, fam, basic) {
+  const save = readSave(bytes);
+  if (!save || !FAM[fam]) return null;
+  const s0 = save.sec[0];
+  const out = {
+    name: decodeText(bytes, s0, 7),
+    hours: u16(bytes, s0 + 0x0E), minutes: Math.min(59, bytes[s0 + 0x10]),
+  };
+  if (basic) return out;
+  let badges = 0;
+  for (let i = 0; i < 8; i++) badges += getFlag(bytes, save, fam, BADGE_FLAG[fam] + i);
+  out.badges = badges;
+  out.caught = countBits(bytes, s0 + 0x18 + 0x10, 386);
+  out.seen = countBits(bytes, s0 + 0x18 + 0x44, 386);
+  out.champion = !!getFlag(bytes, save, fam, CLEAR_FLAG[fam]);
+  return out;
+}
+export { FAM as FAMILY_INFO };
+
+// ---------- parties (for friends) ----------
+// Party in the save: count at SaveBlock1 + 0x34 (FRLG) / 0x234 (RSE), then six 100-byte Pokémon.
+export function readSaveParty(bytes, fam, names, maxSpecies) {
+  const save = readSave(bytes);
+  if (!save || !FAM[fam]) return null;
+  const partyOff = fam === "frlg" ? 0x34 : 0x234, at = (off) => sb1(save, off);
+  const count = Math.min(6, bytes[at(partyOff)]), out = [], buf = new Uint8Array(100);
+  for (let i = 0; i < count; i++) {
+    for (let j = 0; j < 100; j++) buf[j] = bytes[at(partyOff + 4 + i * 100 + j)];
+    const m = readMon(buf, 0, names, maxSpecies);
+    if (m) out.push(m);
+  }
+  return out;
+}
+// The party in the running game's memory (pret symbols gPlayerParty, English releases), so friends
+// see it as it is right now, not as of the last save. read8(addr) reads one byte of GBA memory.
+export const LIVE_PARTY = { frlg: 0x02024284, e: 0x020244EC, rs: 0x03004360 };
+export function readLiveParty(read8, fam, names, maxSpecies) {
+  const base = LIVE_PARTY[fam];
+  if (!base) return null;
+  const out = [], buf = new Uint8Array(100);
+  for (let i = 0; i < 6; i++) {
+    for (let j = 0; j < 100; j++) buf[j] = read8(base + i * 100 + j);
+    const m = readMon(buf, 0, names, maxSpecies);
+    if (!m) break;
+    out.push(m);
+  }
+  return out;
+}
+// A FireRed-based fan game keeps its own list of Pokémon names in its ROM; the pointer to it sits at 0x144.
+// Returns a lookup (species -> name) or null if the table doesn't look right.
+export function romSpeciesNames(rom) {
+  if (!rom || rom.length < 0x200) return null;
+  const ptr = u32(rom, 0x144) - 0x08000000;
+  if (ptr < 0 || ptr + 12 * 11 > rom.length) return null;
+  const at = (i) => decodeText(rom, ptr + i * 11, 11);
+  if (at(1).toUpperCase() !== "BULBASAUR") return null;
+  // the table ends where the entries stop looking like names (every Pokémon name is 3+ letters, starting with a capital)
+  const limit = Math.min(3000, Math.floor((rom.length - ptr) / 11) - 1);
+  let max = 411;
+  while (max < limit && /^[A-Z][^]{2,}$/.test(at(max + 1))) max++;
+  const pretty = (n) => n.toLowerCase().replace(/(^|[\s-])\S/g, (c) => c.toUpperCase());
+  return { name: (i) => (i > 0 && i <= max ? pretty(at(i)) || null : null), max };
 }

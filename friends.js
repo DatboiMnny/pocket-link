@@ -21,20 +21,32 @@ export function initFriends(D) {
   data.me ||= { code: Array.from(crypto.getRandomValues(new Uint8Array(8)), (n) => A[n % A.length]).join("") };
   data.friends ||= [];
   data.share ??= true;
+  data.activity ??= true; // friends see what you're playing and how far you are
+  data.requests ||= {};   // people who added you, kept until you answer
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(data)); } catch {} };
   save();
   const friend = (code) => data.friends.find((f) => f.code === code);
 
   // ---------- presence ----------
-  let fpeer = null, starting = null, pollTimer = 0, peerState = "off";
+  let fpeer = null, starting = null, pollTimer = 0, peerState = "off", dupTries = 0, retries = 0;
   const conns = new Map(); // code -> open DataConnection
-  const requests = new Map(); // code -> { name } (people who added you)
+  const requests = new Map(Object.entries(data.requests)); // code -> { name, hello } (people who added you)
+  const saveRequests = () => { data.requests = Object.fromEntries(requests); save(); };
 
   function me() {
     const t = D.trainer(data.teamRegion);
     return { name: data.me.name || t?.name || "Trainer", team: data.share && t ? t.party.slice(0, 6) : null, region: t?.region || null, game: t?.game || null };
   }
-  function hello() { const m = me(); return { t: "hello", name: m.name, team: m.team, region: m.region, game: m.game }; }
+  function hello() {
+    const m = me(), h = { t: "hello", name: m.name, team: m.team, region: m.region, game: m.game };
+    if (data.activity) {
+      h.playing = D.activity?.() || null;
+      if (h.playing) h.playing = { title: h.playing.title, link: h.playing.link, for: Date.now() - h.playing.since };
+      try { h.progress = D.progress?.() || []; } catch { h.progress = []; }
+      if (!data.share) for (const g of h.progress) g.party = [];
+    }
+    return h;
+  }
 
   async function start() {
     if (fpeer || starting) return starting;
@@ -44,12 +56,20 @@ export function initFriends(D) {
       peerState = "connecting"; render();
       const p = new Peer(idOf(data.me.code), { debug: 0, ...PEER_OPTS });
       fpeer = p;
-      p.on("open", () => { peerState = "online"; render(); poll(); });
+      p.on("open", () => { peerState = "online"; dupTries = 0; retries = 0; render(); poll(); });
       p.on("connection", (c) => attach(c));
-      p.on("disconnected", () => { peerState = "connecting"; render(); setTimeout(() => { try { p.reconnect(); } catch {} }, 3000); });
+      // try again, waiting longer each time (3 s, 6 s, 12 s … up to a minute) so no internet doesn't mean constant retries
+      p.on("disconnected", () => { peerState = "connecting"; render(); const wait = Math.min(60000, 3000 * 2 ** Math.min(5, retries++)); setTimeout(() => { if (!p.destroyed) try { p.reconnect(); } catch {} }, wait); });
       p.on("error", (e) => {
         if (e.type === "peer-unavailable") return; // a friend is offline: normal
-        if (e.type === "unavailable-id") { peerState = "dup"; render(); return; }
+        if (e.type === "unavailable-id") {
+          // our code is still taken: another open copy of the app, or the last visit not timed out yet
+          peerState = "dup"; render();
+          try { p.destroy(); } catch {}
+          if (fpeer === p) fpeer = null;
+          if (++dupTries <= 12) setTimeout(start, 10000);
+          return;
+        }
         console.warn("friends", e.type, e.message);
         if (e.type === "network" || e.type === "server-error" || e.type === "socket-error") { peerState = "connecting"; render(); }
       });
@@ -84,24 +104,41 @@ export function initFriends(D) {
       render();
     });
     c.on("data", (m) => onData(code, c, m));
-    c.on("close", () => { if (conns.get(code) === c) { conns.delete(code); render(); } });
+    c.on("close", () => {
+      if (conns.get(code) !== c) return;
+      conns.delete(code);
+      const f = friend(code);
+      if (f) { f.seen = Date.now(); f.playing = null; save(); }
+      render();
+    });
     c.on("error", () => {});
+  }
+  function ago(t, running) {
+    const m = Math.max(0, Math.round((Date.now() - t) / 60000));
+    const s = m < 1 ? (running ? "just started" : "just now") : m < 60 ? `${m} min` : m < 1440 ? `${Math.floor(m / 60)} h` : `${Math.floor(m / 1440)} day${m >= 2880 ? "s" : ""}`;
+    return running || m < 1 ? s : s + " ago";
   }
   const send = (code, m) => { const c = conns.get(code); if (c?.open) { c.send(m); return true; } return false; };
   function broadcast(m) { for (const code of conns.keys()) if (friend(code)) send(code, m); }
 
   // ---------- messages ----------
+  const heard = new Map(); // code -> last time we heard from them
   function onData(code, c, m) {
     if (!m || typeof m !== "object" || typeof m.t !== "string") return;
+    heard.set(code, Date.now());
+    if (m.t === "ping") return;
+    if (m.t === "bye") { try { c.close(); } catch {} if (conns.get(code) === c) c.emit?.("close"); return; }
     const f = friend(code);
     const name = String(m.name || "").slice(0, 16);
     if (m.t === "hello") {
       if (f) {
         applyHello(f, m);
         save(); render();
+      } else if (requests.has(code)) {
+        requests.get(code).hello = m; requests.get(code).name = name || requests.get(code).name;
       } else if (!requests.has(code)) {
         requests.set(code, { name: name || "Someone", hello: m });
-        render();
+        saveRequests(); render(); vibrate();
         popup({ title: "Friend request", text: `${name || "Someone"} (${code}) added you as a friend. Add them back?`, options: [
           ["Add friend", () => acceptRequest(code), "primary"], ["Not now", () => {}],
         ] });
@@ -134,7 +171,14 @@ export function initFriends(D) {
     }
   }
   function applyHello(f, m) {
+    const was = f.playing?.title || "";
     f.name = String(m.name || "").slice(0, 16) || f.name;
+    // what they're playing, and their progress (only if they share it)
+    const pl = m.playing && typeof m.playing === "object" ? m.playing : null;
+    f.playing = pl ? { title: String(pl.title || "a game").slice(0, 40), link: !!pl.link, since: Date.now() - Math.max(0, Math.min(864e5, +pl.for || 0)) } : null;
+    if ("progress" in m) f.progress = Array.isArray(m.progress) ? m.progress.slice(0, 12).map(safeProgress).filter(Boolean) : null;
+    else { f.progress = null; f.playing = null; }
+    if (f.playing && f.playing.title !== was && !D.inGame?.() && f.seen) toast(`${f.name} is playing ${f.playing.title}`, 3000);
     f.team = Array.isArray(m.team) ? m.team.slice(0, 6).map(safeMon).filter(Boolean) : null;
     f.region = typeof m.region === "string" ? m.region.slice(0, 12) : null;
     f.seen = Date.now();
@@ -142,13 +186,21 @@ export function initFriends(D) {
   function safeMon(x) {
     if (!x || typeof x !== "object") return null;
     const level = Math.max(1, Math.min(100, x.level | 0));
-    return { name: String(x.name || "?").slice(0, 12), nick: String(x.nick || "").slice(0, 10), level, shiny: !!x.shiny, egg: !!x.egg, species: x.species | 0 };
+    return { name: String(x.name || "?").slice(0, 14), nick: String(x.nick || "").slice(0, 10), level, shiny: !!x.shiny, egg: !!x.egg, species: x.species | 0 };
+  }
+  function safeProgress(x) {
+    if (!x || typeof x !== "object") return null;
+    const n = (v, max) => (Number.isFinite(+v) ? Math.max(0, Math.min(max, Math.floor(+v))) : null);
+    const p = { game: String(x.game || "?").slice(0, 30), name: String(x.name || "").slice(0, 8), hours: n(x.hours, 9999), minutes: n(x.minutes, 59), mixed: !!x.mixed, fan: !!x.fan, now: !!x.now,
+      party: Array.isArray(x.party) ? x.party.slice(0, 6).map(safeMon).filter(Boolean) : [] };
+    if (!x.fan) { p.badges = n(x.badges, 8); p.caught = n(x.caught, 386); p.seen = n(x.seen, 386); p.champion = !!x.champion; }
+    return p;
   }
   const monLine = (m) => m.egg ? "an Egg" : `${m.nick && m.nick.toUpperCase() !== m.name.toUpperCase() ? m.nick + " the " : ""}${m.name}, Lv. ${m.level}.`;
 
   function acceptRequest(code) {
     const r = requests.get(code);
-    requests.delete(code);
+    requests.delete(code); saveRequests();
     if (!friend(code)) { const f = { code, name: r?.name || code, added: Date.now() }; if (r?.hello) applyHello(f, r.hello); data.friends.push(f); }
     save();
     const c = conns.get(code);
@@ -217,7 +269,7 @@ export function initFriends(D) {
     if (pending) send(pending.code, { t: "cancel" });
     pending = null; D.cancelHost(); closeWaiting();
   };
-  function vibrate() { try { navigator.vibrate?.([30, 40, 30]); } catch {} }
+  const vibrate = () => D.haptic?.("alert");
 
   // a little pixel Poké Ball for each Pokémon (shiny ones get a star)
   function monIcon(m) {
@@ -229,68 +281,120 @@ export function initFriends(D) {
   }
 
   // ---------- UI: the Friends screen ----------
+  const openCards = new Set(); // friends whose card is opened up
+  function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function badgeDots(n) {
+    const bd = el("span", "fbadges"); bd.setAttribute("aria-label", n + " of 8 badges");
+    for (let i = 0; i < 8; i++) bd.append(el("i", i < n ? "got" : ""));
+    return bd;
+  }
+  // one game: its name, badges, stats line, and the party
+  function gameBlock(g, onMon) {
+    const box = el("div", "fgame" + (g.now ? " now" : ""));
+    const head = el("div", "fghead");
+    const t = el("b", "", g.game);
+    if (g.now) t.append(el("em", "", "NOW"));
+    head.append(t);
+    if (!g.fan && g.badges != null) head.append(badgeDots(g.badges));
+    box.append(head);
+    const bits = [];
+    if (g.name) bits.push(g.name);
+    if (!g.fan && g.caught != null) bits.push(`${g.caught} caught`);
+    bits.push(`${g.hours}h ${String(g.minutes).padStart(2, "0")}m`);
+    if (g.champion) bits.push("★ Champion");
+    if (g.mixed) bits.push("Mixed regions");
+    box.append(el("small", "", bits.join(" · ")));
+    if (g.party?.length) {
+      const pt = el("div", "fparty");
+      for (const mon of g.party) {
+        const m = el(onMon ? "button" : "span", "fpmon" + (mon.shiny ? " shiny" : ""));
+        m.title = monLine(mon);
+        m.append(monIcon(mon), el("span", "", mon.egg ? "Egg" : mon.name), el("i", "", mon.egg ? "" : "Lv" + mon.level));
+        if (onMon) m.onclick = () => onMon(mon);
+        pt.append(m);
+      }
+      box.append(pt);
+    }
+    return box;
+  }
+  function showMon(mon) {
+    const n = [...conns.keys()].filter((c) => friend(c)).length;
+    if (!n) return toast("None of your friends are online");
+    broadcast({ t: "show", mon });
+    toast(`Showed ${mon.nick || mon.name} to ${n} friend${n > 1 ? "s" : ""}`);
+  }
   function render() {
     if (!$("#friends")) return;
-    const m = me(), dot = { online: "on", connecting: "wait", error: "off", off: "off", dup: "off" }[peerState];
+    const m = me(), dot = { online: "on", connecting: "wait", error: "off", off: "off", dup: "wait" }[peerState];
     $("#fName").textContent = m.name.toUpperCase();
     $("#fCode").textContent = data.me.code.replace(/(....)(....)/, "$1 $2");
     $("#fState").className = "fdot " + dot;
-    $("#fStateText").textContent = { online: "Online", connecting: "Connecting…", error: "Offline", off: "Offline", dup: "Open in another tab" }[peerState];
+    $("#fStateText").textContent = { online: "Online", connecting: "Connecting…", error: "Offline", off: "Offline", dup: "Reconnecting…" }[peerState];
     $("#fShare").checked = !!data.share;
-    // which save's team friends see
-    const regs = D.teamRegions(), sel = $("#fTeamRegion");
-    sel.innerHTML = regs.map((r) => `<option value="${esc(r.id)}">${esc(r.id)} · ${esc(r.game)}</option>`).join("") || `<option value="">No save yet</option>`;
-    if (regs.some((r) => r.id === data.teamRegion)) sel.value = data.teamRegion;
-    const team = $("#fTeam"); team.innerHTML = "";
-    const t = D.trainer(data.teamRegion);
-    if (!t || !t.party.length) team.innerHTML = `<li class="empty">Play a Kanto or Hoenn game and save to see your team here.</li>`;
-    else for (const mon of t.party) {
-      const li = document.createElement("li");
-      li.append(monIcon(mon));
-      li.insertAdjacentHTML("beforeend", `<span class="fmn"><b>${esc(mon.egg ? "Egg" : mon.nick || mon.name)}</b><small>${mon.egg ? "" : esc(mon.name) + " · Lv. " + mon.level}${mon.shiny ? " · ★ shiny" : ""}</small></span>`);
-      const b = document.createElement("button"); b.className = "wm-opt fsm"; b.textContent = "Show";
-      b.onclick = () => {
-        const n = [...conns.keys()].filter((c) => friend(c)).length;
-        if (!n) return toast("None of your friends are online");
-        broadcast({ t: "show", mon });
-        toast(`Showed ${mon.nick || mon.name} to ${n} friend${n > 1 ? "s" : ""}`);
-      };
-      li.append(b);
-      team.append(li);
-    }
+    $("#fActivity").checked = !!data.activity;
     // requests
-    const rq = $("#fRequests"); rq.innerHTML = "";
+    const rq = $("#fRequests"); rq.replaceChildren();
     for (const [code, r] of requests) {
-      const li = document.createElement("li");
-      li.innerHTML = `<span class="fdot on"></span><span class="fmn"><b>${esc(r.name)}</b><small>wants to be friends · ${code}</small></span>`;
-      const a = document.createElement("button"); a.className = "wm-opt fsm primary"; a.textContent = "Add"; a.onclick = () => acceptRequest(code);
-      const d = document.createElement("button"); d.className = "wm-opt fsm"; d.textContent = "No"; d.onclick = () => { requests.delete(code); render(); };
+      const li = el("li");
+      li.innerHTML = `<span class="fmn"><b>${esc(r.name)}</b><small>wants to be friends · ${code}</small></span>`;
+      const a = el("button", "wm-opt fsm primary", "Add"); a.onclick = () => acceptRequest(code);
+      const d = el("button", "wm-opt fsm", "No"); d.onclick = () => { requests.delete(code); saveRequests(); render(); };
       li.append(a, d); rq.append(li);
     }
     $("#fRequestsBox").hidden = !requests.size;
-    // friends
-    const fl = $("#fList"); fl.innerHTML = "";
-    if (!data.friends.length) fl.innerHTML = `<li class="empty">No friends yet. Send them your code, or add theirs above.</li>`;
-    const sorted = [...data.friends].sort((a, b) => (conns.has(b.code) - conns.has(a.code)) || a.name.localeCompare(b.name));
+    // friends: online first, then by name; tap a card to open it
+    const fl = $("#fList"); fl.replaceChildren();
+    const isOn = (f) => !!conns.get(f.code)?.open;
+    const n = data.friends.filter(isOn).length;
+    $("#fCount").textContent = data.friends.length ? `${n} of ${data.friends.length} online` : "";
+    if (!data.friends.length) fl.innerHTML = `<li class="empty">No friends yet. Share your code, or add theirs above.</li>`;
+    const sorted = [...data.friends].sort((a, b) => (isOn(b) - isOn(a)) || (!!b.playing - !!a.playing) || a.name.localeCompare(b.name));
     for (const f of sorted) {
-      const on = !!conns.get(f.code)?.open;
-      const li = document.createElement("li"); li.className = "ffriend" + (on ? " online" : "");
-      li.innerHTML = `<div class="frow"><span class="fdot ${on ? "on" : "off"}"></span><span class="fmn"><b>${esc(f.name)}</b><small>${on ? "Online" + (f.region ? " · playing " + esc(f.region) : "") : "Offline · " + f.code}</small></span></div>`;
-      if (f.team?.length) {
-        const tl = document.createElement("div"); tl.className = "fteam";
-        for (const mon of f.team) { const s = document.createElement("span"); s.title = monLine(mon); s.append(monIcon(mon), document.createTextNode(mon.egg ? "Egg" : `${mon.name} ${mon.level}`)); tl.append(s); }
-        li.append(tl);
+      const on = isOn(f), open = openCards.has(f.code);
+      const li = el("li", "fcard" + (on ? " online" : "") + (open ? " open" : ""));
+      const status = on
+        ? (f.playing ? `${f.playing.link ? "Linked · " : "Playing "}${f.playing.title} · ${ago(f.playing.since, true)}` : "Online")
+        : f.seen ? `Offline · seen ${ago(f.seen)}` : `Waiting for them to open Pocket Link`;
+      const head = el("button", "fhead");
+      head.setAttribute("aria-expanded", open ? "true" : "false");
+      head.append(el("span", "fdot " + (on ? (f.playing ? "on play" : "on") : "off")));
+      const nm = el("span", "fmn"); nm.append(el("b", "", f.name), el("small", "", status)); head.append(nm);
+      // a peek at their party in the game they're playing (or their first game)
+      const games = (f.progress || []).slice().sort((a, b) => b.now - a.now);
+      const peek = games[0]?.party?.length ? games[0].party : f.team || [];
+      if (peek.length && !open) { const pk = el("span", "fpeek"); for (const mon of peek.slice(0, 6)) pk.append(monIcon(mon)); head.append(pk); }
+      head.append(el("span", "fchev", "›"));
+      head.onclick = () => { open ? openCards.delete(f.code) : openCards.add(f.code); render(); };
+      li.append(head);
+      if (open) {
+        const body = el("div", "fbody");
+        if (games.length) for (const g of games) body.append(gameBlock(g));
+        else if (f.team?.length) body.append(gameBlock({ game: f.region || "Team", hours: 0, minutes: 0, party: f.team, fan: true, name: "" }));
+        else if (on && f.progress === null) body.append(el("p", "fnote", `${f.name} keeps their games private.`));
+        else if (!on) body.append(el("p", "fnote", f.seen ? `You'll see ${f.name}'s games when they're online.` : `Code ${f.code}. They'll show up once you both have Pocket Link open.`));
+        else body.append(el("p", "fnote", `${f.name} has no saves yet.`));
+        const row = el("div", "fbtns");
+        const mk = (label, fn, cls = "") => { const b = el("button", "wm-opt fsm " + cls, label); b.onclick = fn; return b; };
+        const tr = mk("Trade", () => invite(f.code, "trade"), "primary"), bt = mk("Battle", () => invite(f.code, "battle"), "primary");
+        tr.disabled = bt.disabled = !on;
+        row.append(tr, bt, mk("Remove", () => popup({ title: "Remove friend", text: `Remove ${f.name} from your friends?`, options: [["Remove", () => { data.friends = data.friends.filter((x) => x.code !== f.code); openCards.delete(f.code); try { conns.get(f.code)?.close(); } catch {} conns.delete(f.code); save(); render(); }, "primary"], ["Keep", () => {}]] }), "fremove"));
+        body.append(row);
+        li.append(body);
       }
-      const row = document.createElement("div"); row.className = "fbtns";
-      const mk = (label, fn, cls = "") => { const b = document.createElement("button"); b.className = "wm-opt fsm " + cls; b.textContent = label; b.onclick = fn; b.disabled = !on && label !== "Remove"; return b; };
-      row.append(mk("Trade", () => invite(f.code, "trade"), "primary"), mk("Battle", () => invite(f.code, "battle"), "primary"),
-        mk("Remove", () => popup({ title: "Remove friend", text: `Remove ${f.name} from your friends?`, options: [["Remove", () => { data.friends = data.friends.filter((x) => x.code !== f.code); try { conns.get(f.code)?.close(); } catch {} conns.delete(f.code); save(); render(); }, "primary"], ["Keep", () => {}]] })));
-      li.append(row);
       fl.append(li);
     }
-    const n = [...conns.keys()].filter((c) => friend(c)).length;
+    // what friends see of you
+    if ($("#fMe").open) {
+      const mine = $("#fMine"); mine.replaceChildren();
+      let prog = [];
+      try { prog = D.progress?.() || []; } catch {}
+      if (!data.activity) mine.append(el("p", "fnote", "Hidden: friends don't see your games (see Privacy)."));
+      else if (!prog.length) mine.append(el("p", "fnote", "Play a Pokémon GBA game and save, and your progress shows here."));
+      for (const g of prog) { if (!data.share) g.party = []; mine.append(gameBlock(g, showMon)); }
+    }
     D.badge(requests.size ? `${requests.size} request${requests.size > 1 ? "s" : ""}` : n ? `${n} online` : "");
   }
+  $("#fMe").addEventListener("toggle", () => render());
 
   function addByCode(raw) {
     const code = clean(raw);
@@ -308,8 +412,9 @@ export function initFriends(D) {
   $("#fAddCode").onkeydown = (e) => { if (e.key === "Enter") $("#fAddBtn").click(); };
   $("#fTogether").checked = data.together !== false;
   $("#fTogether").onchange = () => { data.together = $("#fTogether").checked; save(); };
+  $("#fActivity").checked = !!data.activity;
+  $("#fActivity").onchange = () => { data.activity = $("#fActivity").checked; save(); broadcast(hello()); };
   $("#fShare").onchange = () => { data.share = $("#fShare").checked; save(); broadcast(hello()); render(); };
-  $("#fTeamRegion").onchange = () => { data.teamRegion = $("#fTeamRegion").value; save(); broadcast(hello()); render(); };
   $("#fRename").onclick = () => {
     const n = prompt("Your name for friends (leave empty to use your trainer's name):", data.me.name || "");
     if (n === null) return;
@@ -331,8 +436,24 @@ export function initFriends(D) {
     setTimeout(() => { open(); if (clean(q) !== data.me.code && !friend(clean(q))) popup({ title: "Add friend?", text: `Add ${clean(q)} as a friend?`, options: [["Add friend", () => addByCode(q), "primary"], ["Not now", () => {}]] }); }, 300);
   }
   function open() { show("friends"); render(); start(); }
-  // stay reachable while the app is open, once you have friends
-  if (data.friends.length) start();
+  // stay reachable whenever the app is open, so someone who adds your code can reach you
+  // (even before you have any friends)
+  start();
+  // tell friends when what you're playing or your progress changes
+  let lastSent = "";
+  setInterval(() => {
+    // a heartbeat, so a friend whose phone went away shows as offline within about half a minute
+    for (const [code, c] of conns) {
+      if (Date.now() - (heard.get(code) || Date.now()) > 35000) { try { c.close(); } catch {} if (conns.get(code) === c) c.emit?.("close"); continue; }
+      if (!heard.has(code)) heard.set(code, Date.now());
+      try { c.send({ t: "ping" }); } catch {}
+    }
+    if (!conns.size || document.hidden) return;
+    const h = hello(), k = JSON.stringify([h.playing?.title, h.playing?.link, h.progress, h.name, data.activity]);
+    if (k !== lastSent) { lastSent = k; broadcast(h); }
+    if ($("#friends")?.classList.contains("active")) render(); // keeps "12 min" fresh
+  }, 10000);
+  addEventListener("pagehide", () => { for (const c of conns.values()) { try { c.send({ t: "bye" }); } catch {} } });
   document.addEventListener("visibilitychange", () => { if (!document.hidden && fpeer) { if (fpeer.disconnected) try { fpeer.reconnect(); } catch {} poll(); } });
 
   // play together (together.js): position updates go to every online friend, only while you allow it

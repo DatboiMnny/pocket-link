@@ -234,7 +234,7 @@ export class SkinView {
     for (const n of prev.set) if (!next.set.has(n)) this.release(n);
     let pressed = false;
     for (const n of next.set) if (!prev.set.has(n)) { this.hold(n); pressed = true; }
-    if (pressed) this.vibrate?.();
+    if (pressed) this.vibrate?.(kind === "move" ? "dir" : "tap");
     if (prev.item?.knob && prev.item !== next.item) this.moveKnob(prev.item, null);
     if (next.item?.knob) this.moveKnob(next.item, { x, y });
     if (kind === "up") this.touches.delete(e.pointerId); else this.touches.set(e.pointerId, next);

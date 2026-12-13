@@ -7,6 +7,7 @@ import * as WORLD from "./world.js";
 import { createWorldMap } from "./worldmap.js";
 import { SPECIES } from "./species.js";
 import { initFriends } from "./friends.js";
+import { haptic, hapticsSupported, hapticLevel, setHapticLevel } from "./haptics.js";
 import { captureWasmMemory, createGbaMemory } from "./gbamem.js";
 import { patchShinyOdds, createShinyWatch, SHINY_ODDS } from "./shiny.js";
 import { createTogether } from "./together.js";
@@ -20,7 +21,7 @@ const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const BUTTONS = ["a", "b", "select", "start", "right", "left", "up", "down", "r", "l"];
 const GAMES = "/data/games/", SAVES = "/data/saves/", LINKDIR = "/data/link/";
-const VERSION = "2026.12.13-11";
+const VERSION = "2026.12.13-12";
 const PEER_PREFIX = "pocketlink-";
 // Optional self-hosted PeerJS server: ?peerserver=host:port (used for testing). Default is the free PeerJS cloud.
 const PEER_OPTS = (() => {
@@ -82,7 +83,7 @@ async function readFile(file) {
   return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(new Uint8Array(r.result)); r.onerror = () => rej(r.error || new Error("read failed")); r.readAsArrayBuffer(file); });
 }
 function safeName(n) { return n.replace(/[\/\\:*?"<>|]+/g, "_").trim() || "game"; }
-function vibrate() { if (navigator.vibrate) try { navigator.vibrate(8); } catch {} }
+const vibrate = (kind) => haptic(kind || "tap");
 
 // ---------- boot ----------
 async function boot() {
@@ -660,7 +661,7 @@ async function gameMenu(g) {
     if (exists(s)) download(M.FS.readFile(s), base(g) + ".sav"); else toast("No save for this game yet");
   } else if (choice === "2") {
     if (!confirm(`Remove ${pretty(g)} from this device? Your save stays.`)) return;
-    M.FS.unlink(GAMES + g); mixedReady.delete(g); try { M.FS.unlink("/mixed/" + g); } catch {} sync(true); refreshLists();
+    M.FS.unlink(GAMES + g); if (g === UB) ubNames = undefined; mixedReady.delete(g); try { M.FS.unlink("/mixed/" + g); } catch {} sync(true); refreshLists();
   }
 }
 
@@ -724,7 +725,7 @@ function buildPad(el, player, ds) {
   const setDirs = (next) => {
     for (const d of cur) if (!next.has(d)) { press(d, false, player); ems[d].classList.remove("on"); }
     for (const d of next) if (!cur.has(d)) { press(d, true, player); ems[d].classList.add("on"); }
-    if (next.size && [...next].some((d) => !cur.has(d))) vibrate();
+    if (next.size && [...next].some((d) => !cur.has(d))) vibrate(cur.size ? "dir" : "tap");
     cur = next;
   };
   const dirsAt = (e) => {
@@ -873,7 +874,7 @@ function shinyAlert(mon, encounters) {
   clearTimeout(shinyAlert._t); shinyAlert._t = setTimeout(() => $("#toast").classList.remove("shiny"), 7000);
   const bz = $("#mainBezel");
   bz.classList.remove("shinyflash"); void bz.offsetWidth; bz.classList.add("shinyflash");
-  try { navigator.vibrate?.([120, 80, 120, 80, 300]); } catch {}
+  haptic("alert");
 }
 
 
@@ -1006,7 +1007,7 @@ $("#ubPatchInput").onchange = ubPicker(async (f) => {
 async function ubStore(bytes, say) {
   say("Saving it on this phone…");
   M.FS.writeFile(GAMES + UB, bytes);
-  idCache.delete(UB); mixedReady.delete(UB);
+  idCache.delete(UB); mixedReady.delete(UB); ubNames = undefined;
   await sync(true);
   refreshLists();
   say("Done! Pokémon Unbound is ready.");
@@ -1354,6 +1355,8 @@ function openSheet() {
   $("#shaderRow").hidden = mode === "ds";
   $("#ctrlRow").hidden = mode !== "single" && mode !== "ds";
   fillCtrlSel();
+  $("#hapticRow").hidden = !hapticsSupported();
+  $("#hapticSel").value = hapticLevel();
   const sc = mode === "single" && session?.game && shinyWatch?.counts(base(session.game));
   $("#shinyHunt").hidden = !sc || !sc.total;
   if (sc) $("#shinyHunt").textContent = `Shiny hunt: ${sc.since} encounter${sc.since === 1 ? "" : "s"} since the last shiny, ${sc.found} found so far (odds ${shinyBoosted.get(session.game) ? "about 1 in 1000" : "1 in 8192"})`;
@@ -1387,6 +1390,7 @@ $("#menuBtn").onclick = $("#dsMenuBtn").onclick = openSheet;
 $("#splitMenuBtn").onclick = openSheet;
 $("#sheetClose").onclick = () => ($("#sheet").hidden = true);
 $("#sheet").addEventListener("click", (e) => { if (e.target.id === "sheet") $("#sheet").hidden = true; });
+$("#hapticSel").onchange = () => { setHapticLevel($("#hapticSel").value); haptic("tap"); };
 $("#muteBtn").onclick = () => { muted = !muted; if (mode === "ds") { try { dsFrame()?.DS?.setMuted(muted); } catch {} } else M.setVolume(muted ? 0 : 1); $("#muteBtn").textContent = muted ? "Sound off" : "Sound on"; };
 $("#exportSaveBtn").onclick = async () => {
   if (mode === "ds") {
@@ -1461,7 +1465,53 @@ function friendDeps() {
     onLinkStatus(fn) { linkStatusHook = fn; },
     onTogether: (code, name, m) => together?.onMessage(code, name, m),
     badge(t) { $("#friendsBadge").textContent = t; $("#friendsBadge").hidden = !t; },
+    haptic,
+    inGame: () => !!mode,
+    // what you're playing right now (friends see it)
+    activity() {
+      if (!mode) { actKey = ""; return null; }
+      const title = mode === "guest" ? "a linked game" : session?.game ? pretty(session.game) : String(session?.title || "a game").replace(/^Online: /, "");
+      const link = mode !== "single" && mode !== "ds", k = mode + "|" + title;
+      if (k !== actKey) { actKey = k; actSince = Date.now(); }
+      return { title, link, since: actSince };
+    },
+    // how far you are in each game that has a save (friends see it)
+    progress() {
+      const out = [];
+      for (const g of allGames()) {
+        if (isDS(g) || !hasSave(g)) continue;
+        const id = identify(g);
+        if (!id) continue;
+        const ub = g === UB, fam = ub ? "frlg" : WORLD.FAMILY[id.name];
+        if (!fam || id.code?.[3] === "J") continue;
+        let p = null, party = null;
+        const names = ub ? ubSpeciesNames() : null, lookup = names ? names.name : SPECIES, max = names ? names.max : 411;
+        const now = mode === "single" && session?.game === g;
+        try {
+          const sav = M.FS.readFile(SAVES + base(g) + ".sav");
+          p = WORLD.readProgress(sav, fam, ub);
+          party = WORLD.readSaveParty(sav, fam, lookup, max);
+        } catch (e) { console.warn("progress", e); }
+        // the game you're playing: its party right now, from the game's memory
+        if (now) {
+          try {
+            const bus = gmem?.get();
+            if (bus) { bus.refresh(); const live = WORLD.readLiveParty((a) => bus.b8(a), fam, lookup, max); if (live?.length) party = live; }
+          } catch (e) { console.warn("live party", e); }
+        }
+        if (p) out.push({ game: pretty(g), ...p, mixed: !ub && mixOn, fan: ub, now, party: party || [] });
+      }
+      return out;
+    },
   };
+}
+let actKey = "", actSince = 0;
+// Unbound has its own (much longer) list of Pokémon; read the names from the game file once
+let ubNames;
+function ubSpeciesNames() {
+  if (ubNames !== undefined) return ubNames;
+  try { ubNames = WORLD.romSpeciesNames(M.FS.readFile(GAMES + UB)); } catch { ubNames = null; }
+  return ubNames;
 }
 $("#friendsBtn").onclick = () => { if (!friends) return toast("Still starting up. Try again in a moment."); friends.open(); };
 

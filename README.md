@@ -29,9 +29,10 @@ START opens a pixel-art world map with every region as an island: Kanto (with th
 - The map art is generated (`worldmap.js`): terrain painted pixel by pixel, scaled up with crisp pixels, a built-in 5×7 pixel font for town names, and a CSS-transform camera for smooth zooming.
 
 ## Friends
-The Friends button on the home screen opens a trainer card with your name (read from your save) and an 8-character friend code. "Send my code" shares a link that adds you when opened.
-- Add friends by code. They get a request and add you back. Friends show as online while they have Pocket Link open.
-- Your party (from the Kanto or Hoenn save you pick) is shown to friends, unless you switch that off. *Show* sends one Pokémon to every online friend as a pop-up, and they can ask to trade for it.
+The Friends button on the home screen opens a trainer card with your name (read from your save) and an 8-character friend code. Each friend is one line (online dot, what they're playing, a peek at their party). Tap it to see their games, badges, Pokédex, play time and party, plus Trade and Battle. "Send my code" shares a link that adds you when opened.
+- Add friends by code. They get a request and add you back. Friends show as online while they have Pocket Link open. The app listens for requests whenever it's open, even before you have any friends, and a request waits in Friends until you answer it.
+- Friends see what you're playing (or that you're on the home screen) and your progress in each Game Boy Advance Pokémon game you have a save for. For FireRed, LeafGreen, Ruby, Sapphire and Emerald that's badges, Pokédex caught, play time, Champion, and whether mixed regions is on. For Pokémon Unbound it's your name and play time (and your party). Switch it off under Privacy. Offline friends show when they were last seen.
+- Friends see your party in each game, unless you switch that off under Privacy. In the game you're playing it's your party right now, read from the game's memory. In your other games it's the party in your save. That covers normal games, mixed regions and Pokémon Unbound (whose Pokémon names come from the Unbound game file itself). Under "What friends see", tap a Pokémon to show it to every online friend as a pop-up. They can ask to trade for it.
 - **Trade** and **Battle** send an invite. Your phone opens an online link room with your game; when your friend taps YES, they join it automatically as Player 2 with their own save for that region (or a fresh one). Then both of you go to the Cable Club on the 2nd floor of any Pokémon Center. Pokémon only change hands through the game's own trades: nothing is copied into a save.
 - There's no server of our own: the app listens on a PeerJS id made from your friend code while it's open (`friends.js`), and friends talk directly over WebRTC. Friends, codes and names stay in this browser's storage.
 
@@ -67,6 +68,9 @@ Menu → Controls → **Full screen** puts the game edge to edge with see-throug
 ## Controller skins (Delta)
 
 Pocket Link can use controller skins made for the Delta emulator (`.deltaskin` files) for Game Boy Advance, Game Boy Color and DS games. Add one from Menu → Controls → **Add a Delta skin**, or from **Controller skins** on the home screen. A skin is remembered for its system, and you can switch back to Classic in the same menu. The skin's art fills the screen and the game sits where the skin puts it. Portrait and landscape layouts, see-through (translucent) skins, D-pads, thumbsticks and extended touch edges all work. The skin's Menu, Fast Forward, Quick Save and Quick Load buttons work too. PNG and PDF artwork both work: PDF art is drawn with pdf.js when the browser can't show it directly.
+
+## Haptics
+On-screen buttons, the D-pad and skin buttons give a short buzz, with longer ones for a shiny or a friend's invite. Choose On, Strong or Off in the in-game menu. Android uses the vibration motor. iPhone (iOS 18 and later) has no web vibration, so Pocket Link flicks a hidden system switch, which plays the iPhone's own haptic tick (`haptics.js`).
 
 ## Keyboard
 Arrows = D-pad, X = A, Z = B, A/S = L/R, Enter = Start, Backspace = Select. In two-player mode, player 2 uses IJKL, M = A, N = B, U/O = L/R, P = Start, [ = Select.
