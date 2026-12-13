@@ -53,6 +53,10 @@ Add a `.nds` file (or a zip with one) and Pokémon HeartGold/SoulSilver show up 
 ## Mixed regions
 On by default (switch under Your games). When FireRed, LeafGreen, Ruby, Sapphire or Emerald starts, the app rewrites the wild encounter tables of an in-memory copy so each Kanto game has both Kanto versions' wild Pokémon and each Hoenn game has all three Hoenn versions'. The game file and saves are never changed. Table data comes from the public pret decompilations (`mix/region-mix.json`, generator logic in `mix.js` comments). A few Emerald-only areas (e.g. Artisan Cave, Desert Underpass) have no Ruby/Sapphire equivalent, so Ditto, Smeargle, Wooper, Quagsire, Remoraid and Octillery still need Emerald or a trade.
 
+## Full-screen controls
+
+Menu → Controls → **Full screen** puts the game edge to edge with see-through buttons floating over it: a joystick (the knob follows your thumb), A and B in one tilted pill, small L/R and SELECT/START. A blurred copy of the game fills the rest of the screen. In portrait, **Zoom** shows the middle of the screen bigger (handy for walking around); **Fit** shows the whole screen again, for menus and battles. Classic handheld is still the default.
+
 ## Keyboard
 Arrows = D-pad, X = A, Z = B, A/S = L/R, Enter = Start, Backspace = Select. In two-player mode, player 2 uses IJKL, M = A, N = B, U/O = L/R, P = Start, [ = Select.
 

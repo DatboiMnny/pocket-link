@@ -508,3 +508,68 @@ html.playing body{background:#bdbab2}
 @keyframes nearin{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
 .ftog{margin-top:10px;font-size:17px;line-height:1.15;align-items:flex-start}
 .ftog input{flex:none;margin-top:2px}
+
+/* ===== full-screen controls: the game edge to edge, see-through buttons floating on top ===== */
+#fullBg{display:none}
+#play .dpad .knob{display:none}
+#play.full.active{inset:0;top:0;left:0;right:0;bottom:0;margin:0;border-radius:0;background:#000;box-shadow:none;border:0;overflow:hidden;
+  --sb:env(safe-area-inset-bottom);--st:env(safe-area-inset-top);--glass:rgba(10,10,14,.42);--line:rgba(255,255,255,.2);--txt:rgba(255,255,255,.85)}
+#play.full #fullBg{display:block;position:absolute;inset:-8%;width:116%;height:116%;filter:blur(22px) brightness(.55) saturate(1.2);pointer-events:none;z-index:0}
+#play.full .playbar{position:absolute;top:var(--st);left:env(safe-area-inset-left);right:env(safe-area-inset-right);z-index:5;padding:8px 10px;background:none;pointer-events:none}
+#play.full .playbar>*{pointer-events:auto}
+#play.full .ptitle{visibility:hidden}
+#play.full .playbar .btn{background:var(--glass);color:var(--txt);border:1px solid var(--line);box-shadow:none;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);font-family:system-ui,sans-serif;font-weight:700;letter-spacing:.04em}
+#play.full .screenwrap{position:absolute;z-index:1;left:0;right:0;top:calc(var(--st) + 52px);padding:0;display:block;overflow:hidden;aspect-ratio:3/2;flex:none}
+#play.full .bezel{width:100%;max-width:none;height:auto;aspect-ratio:3/2;margin:0;padding:0;border:0;border-radius:0;box-shadow:none;background:#000}
+#play.full .bezel canvas{border-radius:0;box-shadow:none}
+#play.full.zoom .screenwrap{aspect-ratio:3/4}
+#play.full.zoom .bezel{width:200%;margin-left:-50%}
+#play.full .pad{position:absolute;inset:0;z-index:4;margin:0;padding:0;min-height:0;max-height:none;pointer-events:none;
+  --J:min(42vw,176px);--pw:min(48vw,200px);--ph:calc(var(--pw)*.46);--bs:calc(var(--ph)*.82);--d:calc(var(--pw)*.25);
+  --abR:calc(5% + var(--pw)/2);--abB:calc(var(--sb) + 64px + var(--J)/2)}
+#play.full .pad .b,#play.full .pad .dpad{pointer-events:auto}
+#play.full .pad .grille{display:none}
+/* joystick */
+#play.full .pad .dpad{left:5%;top:auto;right:auto;bottom:calc(var(--sb) + 64px);width:var(--J);transform:none;border-radius:50%;background:var(--glass);border:1px solid var(--line);
+  -webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);isolation:isolate}
+#play.full .pad .dpad::before{content:none}
+#play.full .pad .dpad i{display:none}
+#play.full .pad .dpad em{width:11%;height:11%;border-radius:0;opacity:1;background:rgba(255,255,255,.45);transition:background .05s}
+#play.full .pad .dpad em.on{background:#fff}
+#play.full .pad .dpad em.u{left:44.5%;top:7%;clip-path:polygon(50% 0,100% 100%,0 100%)}
+#play.full .pad .dpad em.d{left:44.5%;bottom:7%;top:auto;clip-path:polygon(0 0,100% 0,50% 100%)}
+#play.full .pad .dpad em.l{top:44.5%;left:7%;clip-path:polygon(0 50%,100% 0,100% 100%)}
+#play.full .pad .dpad em.r{top:44.5%;right:7%;left:auto;clip-path:polygon(0 0,100% 50%,0 100%)}
+#play.full .pad .dpad .knob{display:block;position:absolute;left:31%;top:31%;width:38%;height:38%;border-radius:50%;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.28);
+  transform:translate(var(--kx,0px),var(--ky,0px));transition:transform .06s;pointer-events:none}
+/* A and B in one tilted pill */
+#play.full .pad .abwell{display:block;top:auto;left:auto;right:calc(var(--abR) - var(--pw)/2);bottom:calc(var(--abB) - var(--ph)/2);width:var(--pw);height:var(--ph);border-radius:999px;
+  transform:rotate(-25deg);background:var(--glass);border:1px solid var(--line);box-shadow:none;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+#play.full .pad .A,#play.full .pad .B{top:auto;left:auto;width:var(--bs);height:var(--bs);background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.3);color:var(--txt);
+  box-shadow:none;text-shadow:none;font:700 20px system-ui,sans-serif}
+#play.full .pad .A{right:calc(var(--abR) - var(--d)*.906 - var(--bs)/2);bottom:calc(var(--abB) + var(--d)*.423 - var(--bs)/2)}
+#play.full .pad .B{right:calc(var(--abR) + var(--d)*.906 - var(--bs)/2);bottom:calc(var(--abB) - var(--d)*.423 - var(--bs)/2)}
+#play.full .pad .b.down{transform:none;background:rgba(255,255,255,.32);box-shadow:none}
+/* shoulders, select, start */
+#play.full .pad .L,#play.full .pad .R{top:auto;bottom:calc(var(--sb) + 84px + var(--J));width:min(22vw,92px);height:32px;border-radius:999px;background:var(--glass);border:1px solid var(--line);
+  color:var(--txt);box-shadow:none;font:700 13px system-ui,sans-serif;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+#play.full .pad .L{left:5%;right:auto}#play.full .pad .R{right:5%;left:auto}
+#play.full .pad .SEL,#play.full .pad .STA{top:auto;bottom:calc(var(--sb) + 16px);width:72px;height:26px;border-radius:999px;transform:none;background:var(--glass);border:1px solid var(--line);box-shadow:none;
+  -webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+#play.full .pad .SEL{left:calc(50% - 80px);right:auto}#play.full .pad .STA{left:calc(50% + 8px);right:auto}
+#play.full .pad .SEL::after,#play.full .pad .STA::after{position:static;transform:none;font:700 10px/1 system-ui,sans-serif;letter-spacing:.1em;color:var(--txt)}
+#play.full .pad .SEL.down,#play.full .pad .STA.down{transform:none}
+
+@media (orientation:landscape) and (max-height:600px){
+  #play.full .screenwrap{top:0;bottom:0;left:50%;right:auto;height:100%;width:auto;transform:translateX(-50%)}
+  #play.full .bezel{height:100%;width:auto}
+  #play.full.zoom .screenwrap{aspect-ratio:3/2}
+  #play.full.zoom .bezel{width:auto;margin-left:0}
+  #play.full .pad{--J:min(44vh,170px);--pw:min(46vh,180px);--abR:calc(max(3%,env(safe-area-inset-right)) + var(--pw)/2 + 4px);--abB:calc(var(--sb) + 22% + 20px)}
+  #play.full .pad .dpad{left:max(3%,env(safe-area-inset-left));bottom:calc(var(--sb) + 16%)}
+  #play.full .pad .L,#play.full .pad .R{bottom:auto;top:58px}
+  #play.full .pad .L{left:max(3%,env(safe-area-inset-left))}#play.full .pad .R{right:max(3%,env(safe-area-inset-right))}
+  #play.full .pad .SEL,#play.full .pad .STA{bottom:calc(var(--sb) + 8px)}
+  #play.full .pad .SEL{left:max(3%,env(safe-area-inset-left))}#play.full .pad .STA{left:auto;right:max(3%,env(safe-area-inset-right))}
+  #play.full #zoomBtn{display:none}
+}

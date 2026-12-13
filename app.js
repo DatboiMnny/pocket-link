@@ -17,7 +17,7 @@ const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const BUTTONS = ["a", "b", "select", "start", "right", "left", "up", "down", "r", "l"];
 const GAMES = "/data/games/", SAVES = "/data/saves/", LINKDIR = "/data/link/";
-const VERSION = "2026.12.12-4";
+const VERSION = "2026.12.13-1";
 const PEER_PREFIX = "pocketlink-";
 // Optional self-hosted PeerJS server: ?peerserver=host:port (used for testing). Default is the free PeerJS cloud.
 const PEER_OPTS = (() => {
@@ -650,7 +650,7 @@ function buildPad(el, player, ds) {
   el.innerHTML = `
     <div class="abwell"></div><div class="grille"><i></i><i></i><i></i><i></i><i></i><i></i></div>
     ${ds ? '<div class="b X" data-b="x">X</div><div class="b Y" data-b="y">Y</div>' : ""}
-    <div class="dpad"><i class="h"></i><i class="v"></i><em class="u"></em><em class="d"></em><em class="l"></em><em class="r"></em></div>
+    <div class="dpad"><i class="h"></i><i class="v"></i><em class="u"></em><em class="d"></em><em class="l"></em><em class="r"></em><b class="knob"></b></div>
     <div class="b L" data-b="l">L</div><div class="b R" data-b="r">R</div>
     <div class="b B" data-b="b">B</div><div class="b A" data-b="a">A</div>
     <div class="b SEL" data-b="select" data-label="SELECT"></div><div class="b STA" data-b="start" data-label="START"></div>`;
@@ -687,9 +687,16 @@ function buildPad(el, player, ds) {
     if (a < -22.5 && a > -157.5) s.add("up");
     return s;
   };
-  dp.addEventListener("pointerdown", (e) => { e.preventDefault(); kickAudio(); pid = e.pointerId; dp.setPointerCapture?.(pid); setDirs(dirsAt(e)); });
-  dp.addEventListener("pointermove", (e) => { if (e.pointerId === pid) setDirs(dirsAt(e)); });
-  const end = (e) => { if (e.pointerId === pid) { pid = null; setDirs(new Set()); } };
+  // the joystick knob (full-screen controls) follows your thumb
+  const knob = (e) => {
+    if (!e) { dp.style.setProperty("--kx", "0px"); dp.style.setProperty("--ky", "0px"); return; }
+    const r = dp.getBoundingClientRect(), dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
+    const max = r.width * 0.28, d = Math.hypot(dx, dy) || 1, k = Math.min(1, max / d);
+    dp.style.setProperty("--kx", dx * k + "px"); dp.style.setProperty("--ky", dy * k + "px");
+  };
+  dp.addEventListener("pointerdown", (e) => { e.preventDefault(); kickAudio(); pid = e.pointerId; dp.setPointerCapture?.(pid); setDirs(dirsAt(e)); knob(e); });
+  dp.addEventListener("pointermove", (e) => { if (e.pointerId === pid) { setDirs(dirsAt(e)); knob(e); } });
+  const end = (e) => { if (e.pointerId === pid) { pid = null; setDirs(new Set()); knob(null); } };
   dp.addEventListener("pointerup", end);
   dp.addEventListener("pointercancel", end);
   el.addEventListener("contextmenu", (e) => e.preventDefault());
@@ -982,10 +989,38 @@ function setFF(x) {
 $("#ffBtn").onclick = $("#dsFfBtn").onclick = () => setFF(ff === 1 ? 2 : ff === 2 ? 4 : 1);
 
 // ---------- menu sheet ----------
+// ---------- control style: classic handheld, or full screen with see-through buttons ----------
+let ctrlStyle = (() => { try { return localStorage.getItem("pl-ctrl") || "classic"; } catch { return "classic"; } })();
+let zoomed = (() => { try { return localStorage.getItem("pl-zoom") === "1"; } catch { return false; } })();
+let bgRaf = 0, bgTick = 0;
+function applyCtrl() {
+  const full = ctrlStyle === "full", play = $("#play");
+  play.classList.toggle("full", full);
+  play.classList.toggle("zoom", full && zoomed);
+  $("#zoomBtn").hidden = !full;
+  $("#zoomBtn").textContent = zoomed ? "Fit" : "Zoom";
+  $("#ctrlSel").value = ctrlStyle;
+  cancelAnimationFrame(bgRaf); bgRaf = 0;
+  if (full) {
+    // a blurred copy of the game fills the rest of the screen behind the buttons
+    const bg = $("#fullBg"), x = bg.getContext("2d");
+    const loop = () => {
+      bgRaf = requestAnimationFrame(loop);
+      if (++bgTick % 4 || !play.classList.contains("active") || !$("#mainBezel").contains($("#screen"))) return;
+      try { x.drawImage($("#screen"), 0, 0, bg.width, bg.height); } catch {}
+    };
+    bgRaf = requestAnimationFrame(loop);
+  }
+}
+$("#ctrlSel").onchange = () => { ctrlStyle = $("#ctrlSel").value; try { localStorage.setItem("pl-ctrl", ctrlStyle); } catch {} applyCtrl(); };
+$("#zoomBtn").onclick = () => { zoomed = !zoomed; try { localStorage.setItem("pl-zoom", zoomed ? "1" : "0"); } catch {} applyCtrl(); };
+applyCtrl();
+
 function openSheet() {
   const linked = mode !== "single" && mode !== "ds";
   $("#stateBlock").hidden = linked;
   $("#shaderRow").hidden = mode === "ds";
+  $("#ctrlRow").hidden = mode === "ds" || mode === "split";
   const sc = mode === "single" && session?.game && shinyWatch?.counts(base(session.game));
   $("#shinyHunt").hidden = !sc || !sc.total;
   if (sc) $("#shinyHunt").textContent = `Shiny hunt: ${sc.since} encounter${sc.since === 1 ? "" : "s"} since the last shiny, ${sc.found} found so far (odds ${shinyBoosted.get(session.game) ? "about 1 in 1000" : "1 in 8192"})`;

@@ -11,7 +11,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="style.css?v=2026.12.12-4">
+<link rel="stylesheet" href="style.css?v=2026.12.13-1">
 <!-- GitHub Pages can't send the headers the emulator's threads need; this service worker adds them. -->
 <script src="coi-serviceworker.js"></script>
 </head>
@@ -179,12 +179,14 @@
 
   <!-- ===== Play (single, turns) ===== -->
   <section id="play" class="view play">
+    <canvas id="fullBg" width="48" height="32" aria-hidden="true"></canvas>
     <div class="playbar">
       <button class="btn small" id="menuBtn">Menu</button>
       <div id="turnSwitch" class="seg mini" hidden>
         <button data-p="1" class="on">P1</button><button data-p="2">P2</button>
       </div>
       <span id="playTitle" class="ptitle"></span>
+      <button class="btn small" id="zoomBtn" hidden>Zoom</button>
       <button class="btn small" id="ffBtn">1×</button>
     </div>
     <div class="screenwrap"><div class="bezel" id="mainBezel"><div id="nearBar" class="nearbar" hidden></div></div></div>
@@ -231,6 +233,7 @@
         <p class="hint">Save states (instant snapshots)</p>
         <div class="slots" id="slots"></div>
       </div>
+      <label id="ctrlRow">Controls<select id="ctrlSel"><option value="classic">Classic handheld</option><option value="full">Full screen (see-through buttons)</option></select></label>
       <label id="shaderRow">Screen effect (shader)<select id="shaderSel"></select></label>
       <p class="hint" id="shinyHunt" hidden></p>
       <div class="row">
@@ -274,6 +277,6 @@
 <div id="fWait" class="fpop" hidden role="dialog" aria-live="polite"><div class="wmcard"><b class="wm-h">Link cable</b><p class="wm-say"></p><div class="wm-btns"><button class="wm-opt" id="fWaitCancel">Cancel</button></div></div></div>
 <div id="toast" class="toast" hidden></div>
 </div>
-<script type="module" src="app.js?v=2026.12.12-4"></script>
+<script type="module" src="app.js?v=2026.12.13-1"></script>
 </body>
 </html>
