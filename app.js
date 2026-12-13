@@ -19,7 +19,7 @@ const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const BUTTONS = ["a", "b", "select", "start", "right", "left", "up", "down", "r", "l"];
 const GAMES = "/data/games/", SAVES = "/data/saves/", LINKDIR = "/data/link/";
-const VERSION = "2026.12.13-5";
+const VERSION = "2026.12.13-6";
 const PEER_PREFIX = "pocketlink-";
 // Optional self-hosted PeerJS server: ?peerserver=host:port (used for testing). Default is the free PeerJS cloud.
 const PEER_OPTS = (() => {
@@ -551,6 +551,13 @@ async function open7z(file, want, onProgress) {
     sink.clear().catch(() => {});
   }
 }
+// a DS game whose file doesn't match its own header freezes (usually on a white screen): say so now
+async function warnIfDamaged(name, okMsg) {
+  const blob = await DSS.getGameBlob(name).catch(() => null);
+  const problems = blob ? await DSS.checkDS(blob).catch(() => []) : [];
+  if (!problems.length) return toast(okMsg, 3000);
+  toast(`Added ${pretty(name)}, but the file is damaged: ${problems.join("; ")}. It will probably freeze on a white screen. Use a clean copy from your own cartridge.`, 9000);
+}
 const head8 = async (f) => new Uint8Array(await f.slice(0, 8).arrayBuffer());
 
 $("#addGameBtn").onclick = () => $("#romInput").click();
@@ -576,7 +583,7 @@ $("#romInput").onchange = async (e) => {
       toast("Unpacking the .7z… 0%", 600000);
       const r = await open7z(f, isGameName, (pc) => toast(`Unpacking the .7z… ${pc}%. Keep this screen open.`, 600000)).finally(() => lock?.release().catch(() => {}));
       input.value = "";
-      if (r.ds) return toast("Added " + pretty(r.name), 3000);
+      if (r.ds) return warnIfDamaged(r.name, "Added " + pretty(r.name));
       ({ name, bytes } = r);
     } else {
       // read before clearing the picker: on some iPhones clearing it first loses the file
@@ -597,7 +604,7 @@ $("#romInput").onchange = async (e) => {
       bytes = null;
       dsGames.set(name, meta); idCache.delete(name);
       refreshLists();
-      return toast("Added " + pretty(name), 3000);
+      return warnIfDamaged(name, "Added " + pretty(name));
     }
     if (!/\.(gba|gbc|gb)$/i.test(name)) name = base(name) + (kind === "gb" ? ".gb" : ".gba");
     idCache.delete(name); mixedReady.delete(name);
@@ -958,6 +965,12 @@ async function bb2SetSource(blob, name) {
   bb2.src = blob; bb2.srcName = name + (code === "IREO" ? " (US)" : "");
   if (code !== "IREO") toast("This Black 2 isn't the US version. The patch will tell you if it doesn't fit.", 5000);
   bb2Render();
+  const problems = await DSS.checkDS(blob).catch(() => []);
+  if (problems.length && bb2.src === blob) {
+    bb2.srcName += " ⚠ damaged copy";
+    bb2Render();
+    alert(`This Black 2 file is damaged: ${problems.join("; ")}.\n\nIt will most likely freeze on a white screen, and Boundless built from it will too. Use a clean copy backed up from your own cartridge.`);
+  }
 }
 $("#bb2UseHave").onclick = async () => {
   const [name] = black2s()[0] || [];
@@ -1074,6 +1087,8 @@ async function startDS(g) {
   toast("Loading the DS…", 4000);
   const [blob, save] = await Promise.all([DSS.getGameBlob(g), DSS.getSave(g).catch(() => null)]);
   if (!blob) return toast("Couldn't find that game on this phone");
+  const problems = await DSS.checkDS(blob).catch(() => []);
+  if (problems.length) alert(`This game file is damaged: ${problems.join("; ")}.\n\nIt will probably freeze on a white screen. Use a clean copy backed up from your own cartridge.`);
   dsUrl = URL.createObjectURL(blob);
   window.__plDs = {
     gameUrl: dsUrl, gameName: g, save, muted,

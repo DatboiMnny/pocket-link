@@ -87,3 +87,32 @@ export function partSink(prefix = "build") {
     async clear() { stored.length = 0; await tx("parts", "readwrite", (s) => s.delete(IDBKeyRange.bound(prefix + ":", prefix + ":\uffff"))); },
   };
 }
+
+// Checks a DS game file against what its own header says, without needing to know the game:
+// the header checksum, that the code and file table fit in the file, that every file in the
+// game's file table is inside it, and the icon's checksum. Returns a list of problems (empty = fine).
+export async function checkDS(blob) {
+  const crc16 = (b) => { let c = 0xffff; for (let i = 0; i < b.length; i++) { c ^= b[i]; for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ 0xa001 : c >>> 1; } return c; };
+  const h = new Uint8Array(await blob.slice(0, 0x1000).arrayBuffer());
+  if (!looksLikeDS(h)) return ["it isn't a DS game file"];
+  const v = new DataView(h.buffer), u32 = (o) => v.getUint32(o, true), size = blob.size, MB = (n) => Math.round(n / 1048576);
+  const out = [];
+  if (crc16(h.subarray(0, 0x15e)) !== v.getUint16(0x15e, true)) out.push("its header is damaged");
+  const used = u32(0x80);
+  if (used > size) out.push(`it's cut short: ${MB(size)} MB, but the game needs at least ${MB(used)} MB`);
+  for (const [name, off, len] of [["main code", 0x20, 0x2c], ["second code", 0x30, 0x3c], ["file names", 0x40, 0x44], ["file table", 0x48, 0x4c]])
+    if (u32(off) + u32(len) > size) out.push(`its ${name} is missing (past the end of the file)`);
+  const fatOff = u32(0x48), fatLen = u32(0x4c);
+  if (fatOff + fatLen <= size && fatLen < (8 << 20)) {
+    const fat = new DataView(await blob.slice(fatOff, fatOff + fatLen).arrayBuffer());
+    let bad = 0;
+    for (let i = 0; i + 8 <= fatLen; i += 8) { const a = fat.getUint32(i, true), b = fat.getUint32(i + 4, true); if (b < a || b > size) bad++; }
+    if (bad) out.push(`${bad} of its ${fatLen / 8} game files are missing or out of place`);
+  }
+  const ban = u32(0x68);
+  if (ban && ban + 0x840 <= size) {
+    const b = new Uint8Array(await blob.slice(ban, ban + 0x840).arrayBuffer());
+    if (crc16(b.subarray(0x20, 0x840)) !== (b[2] | (b[3] << 8))) out.push("its icon and title data are damaged");
+  }
+  return out;
+}
