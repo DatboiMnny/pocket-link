@@ -19,7 +19,7 @@ const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const BUTTONS = ["a", "b", "select", "start", "right", "left", "up", "down", "r", "l"];
 const GAMES = "/data/games/", SAVES = "/data/saves/", LINKDIR = "/data/link/";
-const VERSION = "2026.12.13-4";
+const VERSION = "2026.12.13-5";
 const PEER_PREFIX = "pocketlink-";
 // Optional self-hosted PeerJS server: ?peerserver=host:port (used for testing). Default is the free PeerJS cloud.
 const PEER_OPTS = (() => {
@@ -1025,8 +1025,18 @@ $("#bb2Build").onclick = async () => {
     const res = await applyPatch(bb2.patch, bb2.src, (f) => say(`Building… ${Math.floor(f * 100)}%. Keep this screen open.`), sink);
     if (res.mismatches) {
       // like the "checksum validation" switch in desktop patchers: the player decides
-      const ok = confirm(`The result doesn't exactly match what the patch expects (${res.mismatches} of ${res.checked} checks). This usually means your Black 2 is a slightly different copy (for example a different dump or revision). It may still work.\n\nKeep it and try it anyway?`);
-      if (!ok) { say("Cancelled. Try a clean, unmodified US copy of Black 2."); return; }
+      const MB = (n) => Math.round(n / 1048576);
+      const spans = [];
+      for (const [at, len] of res.badAt || []) {
+        const last = spans[spans.length - 1];
+        if (last && last[1] === at) last[1] = at + len; else spans.push([at, at + len]);
+      }
+      const where = spans.slice(0, 6).map(([a, b]) => `${MB(a)}–${MB(b)} MB`).join(", ") + (spans.length > 6 ? "…" : "");
+      const size = bb2.src.size, short = res.srcNeeded > size;
+      const detail = `Your Black 2 file: ${MB(size)} MB${short ? ` (the patch expects ${MB(res.srcNeeded)} MB, so your copy is cut short)` : ""}. Parts that differ: ${where || "?"}.`;
+      say(`Checks: ${res.mismatches} of ${res.checked} differ. ${detail}`);
+      const ok = confirm(`${res.mismatches} of ${res.checked} parts of the result don't match what the patch expects. This means your Black 2 file isn't the exact clean copy the patch was made from (a different dump, or a changed or cut-down copy).\n\n${detail}\n\nIt may still work, or it may crash in places. Keep it and try it anyway?`);
+      if (!ok) { say(`Cancelled. ${detail} The patch needs a clean, unmodified US copy of Black 2.`); return; }
     }
     const out = res.blob;
     const head = new Uint8Array(await out.slice(0, 0x400).arrayBuffer());

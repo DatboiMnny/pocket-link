@@ -84,7 +84,9 @@ async function applyVcdiff(p, source, onProgress, sink) {
   if (hdr & 2) throw new PatchError("This patch uses a custom layout Pocket Link can't read.");
   if (hdr & 4) { const n = int(); pos += n; }
 
-  let mismatches = 0, checked = 0;
+  let mismatches = 0, checked = 0, tOff = 0;
+  const badAt = [];
+  let srcNeeded = 0; // how much of the game file the patch reads // where in the result the pieces that didn't match are: [start, length]
   const xz = { 1: new XzStream(), 2: new XzStream(), 4: new XzStream() }; // one stream per kind of section, across windows
   // The game is read in 64 KB pages, and only the pages a window actually copies from: a first pass
   // over the window's instructions finds them (addresses don't depend on the data), then they're
@@ -113,7 +115,7 @@ async function applyVcdiff(p, source, onProgress, sink) {
     let seg = null, segAt = 0, slen = 0;
     if (win & 3) {
       slen = int(); segAt = int();
-      if (win & 1) { if (segAt > source.size + (64 << 20)) throw new PatchError("This patch is for a different, bigger game file. Check you picked the right game."); }
+      if (win & 1) { srcNeeded = Math.max(srcNeeded, segAt + slen); if (segAt > source.size + (64 << 20)) throw new PatchError("This patch is for a different, bigger game file. Check you picked the right game."); }
       else seg = await readTarget(segAt, slen); // copies from earlier output (rare)
     }
     int(); // length of this window's delta encoding
@@ -183,12 +185,13 @@ async function applyVcdiff(p, source, onProgress, sink) {
     if (fromGame) { const need = new Set(); pass(true, need); await loadPages(need); }
     const o = pass(false);
     if (o !== tlen) throw bad();
-    if (sum != null) { checked++; if (adler32(out) !== sum) mismatches++; }
+    if (sum != null) { checked++; if (adler32(out) !== sum) { mismatches++; badAt.push([tOff, tlen]); } }
+    tOff += tlen;
     await sink.write(new Blob([out]));
     onProgress(pos / p.length);
     await tick();
   }
-  return { blob: await sink.blob(), mismatches, checked };
+  return { blob: await sink.blob(), mismatches, checked, badAt, srcNeeded };
 }
 
 // ---------- BPS ----------
