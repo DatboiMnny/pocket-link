@@ -1207,7 +1207,8 @@ async function runQuickStart(g) {
     else { console.warn(e); toast("Quick start couldn't finish (" + (e?.message || e) + "). You can carry on from here.", 6000); }
   } finally { ov.hidden = true; setFF(1); }
 }
-function startGame(g) {
+async function startGame(g) {
+  await progress?.ready?.(); // the newest save from your other devices comes in first
   const rid = identify(g)?.region;
   if (rid && journeyLocked(rid)) { toast(`${rid} is locked in Journey mode. Beat the first gym in ${journeyNow()?.last} to unlock another region.`, 5000); return; }
   if (rid && journeyNow()?.picking) { journey.unlocked = [rid]; saveJourney(); toast(`Your journey starts in ${rid}!`, 3000); }

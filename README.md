@@ -101,7 +101,11 @@ Unbound has no link cable trading, so Pocket Link moves Pokémon between the two
 **Sync between your devices** (your GitHub account as storage): play on your phone, carry on on your laptop and back again.
 - **Setup:** make a GitHub token that can only create gists (the link pre-ticks "gist"), paste it on one device, then pair the others with a one-time code from "Add another device". The code carries the token and the key, encrypted, through the relay.
 - **Storage:** everything is kept in one private gist. Each file is compressed and encrypted (AES-GCM) with a key only your devices have, so GitHub sees scrambled text. File names in the gist are hashes.
-- **When it syncs:** when the app opens or comes back, when you quit a game or switch away, and every few minutes. Each device remembers what it last synced (a hash per file), pulls what changed elsewhere and pushes what changed here.
+- **When it syncs:**
+  - Within about 15 seconds of saving in the game, even while you keep playing, so the save is already up if the app is closed straight after.
+  - When you quit a game or switch away, when the app comes back, and every few minutes.
+  - Right away when the app opens. Start and Continue wait for that sync (a few seconds at most), so a game never starts from an older save.
+  - Phones don't let web apps run while they're closed, so nothing syncs while the app is fully closed. Each device remembers what it last synced (a hash per file), pulls what changed elsewhere and pushes what changed here.
 - **Matching games:** a save goes to whichever file holds that game on each device (by cartridge ID). The save of the game you're playing right now comes in when you quit.
 - **When both devices changed something:**
   - A game save: you're asked which one to keep, and the other is backed up.

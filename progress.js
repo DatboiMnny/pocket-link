@@ -587,8 +587,20 @@ export function initProgress(D) {
     syncNow(why);
   }
   document.addEventListener("visibilitychange", () => autoSync(document.hidden ? "hide" : "open"));
-  setTimeout(() => autoSync("open"), 2500);
   setInterval(() => { if (!document.hidden) autoSync("tick"); }, 4 * 60000);
+  // right away when the app opens, so the newest save is here before you start a game
+  let firstDone = !sc;
+  const firstSync = sc ? (lastAuto = Date.now(), syncNow("open").finally(() => { firstDone = true; })) : null;
+  // saved in the game? send it within a few seconds, so it's already up even if the app is closed after
+  // (compared with what was last synced for this game, so any save since then goes up)
+  setInterval(async () => {
+    const s = D.session();
+    if (!sc || !D.mode() || !s?.game || D.isDS(s.game) || syncing || document.hidden) return;
+    const id = gameId(s.game);
+    if (!id) return;
+    let bytes; try { bytes = D.M().FS.readFile(D.SAVES + D.base(s.game) + ".sav"); } catch { return; }
+    if ((await sha(bytes)) !== (sc.last || {})["save:" + id]) { await D.sync(true); syncNow("save"); }
+  }, 15000);
   renderSync();
 
   // opened from a link: ?move=CODE
@@ -597,5 +609,12 @@ export function initProgress(D) {
     history.replaceState(null, "", location.pathname);
     setTimeout(() => { D.show("progress"); $("#moveCode").value = showCode(cleanCode(q)); }, 300);
   }
-  return { adopt, sync: autoSync, open: () => { D.show("progress"); renderDelta(); renderSync(); try { renderTransfer(); } catch (e) { console.warn(e); } } };
+  // before a game starts: wait (a few seconds at most) for the sync that runs when the app opens
+  async function ready(ms = 6000) {
+    const pending = !firstDone ? firstSync : syncing;
+    if (!sc || !pending) return;
+    D.toast("Getting your latest save…", 2000);
+    await Promise.race([pending, new Promise((r) => setTimeout(r, ms))]);
+  }
+  return { adopt, sync: autoSync, ready, open: () => { D.show("progress"); renderDelta(); renderSync(); try { renderTransfer(); } catch (e) { console.warn(e); } } };
 }
