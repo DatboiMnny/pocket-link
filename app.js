@@ -1,19 +1,19 @@
 // Pocket Link: a GBA player with link cable support, built on mGBA's WebAssembly core.
 // Game files are chosen by the user and stay in this browser's storage (IndexedDB). Nothing is uploaded.
 import mGBA from "./vendor/mgba/mgba.wrapper.js";
-import { applyMix } from "./mix.js";
-import * as DSS from "./ds-store.js";
-import * as WORLD from "./world.js";
-import { createWorldMap } from "./worldmap.js";
-import { SPECIES } from "./species.js";
-import { initFriends } from "./friends.js";
-import { haptic, hapticsSupported, hapticLevel, setHapticLevel } from "./haptics.js";
-import { captureWasmMemory, createGbaMemory } from "./gbamem.js";
-import { patchShinyOdds, createShinyWatch, SHINY_ODDS } from "./shiny.js";
-import { createTogether } from "./together.js";
-import { applyPatch, patchKind, PatchError } from "./patch.js";
-import { is7z, extract7z, ArchiveError } from "./sevenz.js";
-import { readSkin, SkinView, SkinError, SYSTEM_NAMES } from "./skins.js";
+import { applyMix } from "./mix.js?v=2026.12.14-1";
+import * as DSS from "./ds-store.js?v=2026.12.14-1";
+import * as WORLD from "./world.js?v=2026.12.14-1";
+import { createWorldMap } from "./worldmap.js?v=2026.12.14-1";
+import { SPECIES } from "./species.js?v=2026.12.14-1";
+import { initFriends } from "./friends.js?v=2026.12.14-1";
+import { haptic, hapticsSupported, hapticLevel, setHapticLevel } from "./haptics.js?v=2026.12.14-1";
+import { captureWasmMemory, createGbaMemory } from "./gbamem.js?v=2026.12.14-1";
+import { patchShinyOdds, createShinyWatch, SHINY_ODDS } from "./shiny.js?v=2026.12.14-1";
+import { createTogether } from "./together.js?v=2026.12.14-1";
+import { applyPatch, patchKind, PatchError } from "./patch.js?v=2026.12.14-1";
+import { is7z, extract7z, ArchiveError } from "./sevenz.js?v=2026.12.14-1";
+import { readSkin, SkinView, SkinError, SYSTEM_NAMES } from "./skins.js?v=2026.12.14-1";
 
 captureWasmMemory(); // must run before the emulator starts, so the shiny alert can read the game
 
@@ -21,7 +21,7 @@ const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const BUTTONS = ["a", "b", "select", "start", "right", "left", "up", "down", "r", "l"];
 const GAMES = "/data/games/", SAVES = "/data/saves/", LINKDIR = "/data/link/";
-const VERSION = "2026.12.13-12";
+const VERSION = "2026.12.14-1";
 const PEER_PREFIX = "pocketlink-";
 // Optional self-hosted PeerJS server: ?peerserver=host:port (used for testing). Default is the free PeerJS cloud.
 const PEER_OPTS = (() => {
@@ -31,6 +31,12 @@ const PEER_OPTS = (() => {
   return { host, port: +port || 443, path: "/", secure: location.protocol === "https:" && host !== "localhost" };
 })();
 
+// the mailbox relay for friends (ntfy.sh); ?relay=host:port points it at another server (tests), ?relay=off turns it off
+const RELAY = (() => {
+  const v = new URLSearchParams(location.search).get("relay");
+  if (v === "off") return "";
+  return v ? (/^https?:/.test(v) ? v : "http://" + v) : "https://ntfy.sh";
+})();
 let M = null;          // the mGBA module
 let mode = null;       // null | 'single' | 'turns' | 'split' | 'host' | 'guest'
 let ff = 1;
@@ -933,6 +939,7 @@ async function quit(silent) {
   detachMainScreen();
   $("#sheet").hidden = true;
   if (!silent) { show("home"); refreshLists(); }
+  if (updateReady && !silent) checkUpdate();
 }
 
 // ---------- Pokémon Unbound (fan game for the GBA) ----------
@@ -1437,7 +1444,7 @@ function gbaRegionsWithSave() {
 }
 function friendDeps() {
   return {
-    $, toast, show, loadPeer, PEER_PREFIX, PEER_OPTS,
+    $, toast, show, loadPeer, PEER_PREFIX, PEER_OPTS, RELAY,
     teamRegions: () => gbaRegionsWithSave().filter((r) => WORLD.FAMILY[r.game]),
     linkRegions: gbaRegionsWithSave,
     trainer(regionId) {
@@ -1701,4 +1708,24 @@ document.addEventListener("visibilitychange", () => {
 });
 addEventListener("pagehide", () => { if (M && mode && mode !== "guest") sync(true); });
 
+// ---------- updates ----------
+// Phones (above all home-screen apps on iPhone) can hold on to an old copy of the page. Look for a newer
+// version when the app opens or comes back, and load it, but never in the middle of a game.
+let updateReady = false;
+async function checkUpdate() {
+  if (location.protocol === "file:") return;
+  try {
+    const html = await (await fetch("./?u=" + Date.now(), { cache: "no-store" })).text();
+    const v = html.match(/app\.js\?v=([\w.-]+)/)?.[1];
+    if (!v || v === VERSION) return;
+    updateReady = true;
+    if (!mode) applyUpdate(v);
+  } catch {}
+}
+function applyUpdate(v) {
+  try { if (sessionStorage.getItem("pl-updated-to") === v) return; sessionStorage.setItem("pl-updated-to", v); } catch {}
+  location.reload();
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden && !mode) checkUpdate(); });
+setTimeout(checkUpdate, 4000);
 boot();

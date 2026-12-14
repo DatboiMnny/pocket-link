@@ -83,8 +83,10 @@ export function initFriends(D) {
     for (const f of data.friends) if (!conns.has(f.code)) dial(f.code);
   }
   function dial(code) {
-    if (!fpeer || conns.has(code)) return;
-    const c = fpeer.connect(idOf(code), { reliable: true, metadata: { v: 1 } });
+    if (!fpeer || fpeer.destroyed || fpeer.disconnected || conns.has(code)) return;
+    let c = null;
+    try { c = fpeer.connect(idOf(code), { reliable: true, metadata: { v: 1 } }); } catch {}
+    if (!c) return;
     c._out = true;
     attach(c);
     setTimeout(() => { if (!c.open) try { c.close(); } catch {} }, 9000);
@@ -108,7 +110,7 @@ export function initFriends(D) {
       if (conns.get(code) !== c) return;
       conns.delete(code);
       const f = friend(code);
-      if (f) { f.seen = Date.now(); f.playing = null; save(); }
+      if (f) { f.seen = Date.now(); f.playing = null; for (const g of f.progress || []) g.now = false; save(); }
       render();
     });
     c.on("error", () => {});
@@ -119,6 +121,12 @@ export function initFriends(D) {
     return running || m < 1 ? s : s + " ago";
   }
   const send = (code, m) => { const c = conns.get(code); if (c?.open) { c.send(m); return true; } return false; };
+  // online: a direct link is open, or their status came through the mailbox relay in the last few minutes
+  const RELAY_FRESH = 6 * 60000;
+  const isOn = (f) => !!conns.get(f.code)?.open || (!!f.relayAt && !f.relayBye && Date.now() - f.relayAt < RELAY_FRESH);
+  // a message for one friend: straight over the direct link if there is one, otherwise through their mailbox
+  function tell(code, m) { return send(code, m) || relayTell(code, m); }
+  function tellAll(m) { let n = 0; for (const f of data.friends) if (isOn(f) && tell(f.code, m)) n++; return n; }
   function broadcast(m) { for (const code of conns.keys()) if (friend(code)) send(code, m); }
 
   // ---------- messages ----------
@@ -139,9 +147,7 @@ export function initFriends(D) {
       } else if (!requests.has(code)) {
         requests.set(code, { name: name || "Someone", hello: m });
         saveRequests(); render(); vibrate();
-        popup({ title: "Friend request", text: `${name || "Someone"} (${code}) added you as a friend. Add them back?`, options: [
-          ["Add friend", () => acceptRequest(code), "primary"], ["Not now", () => {}],
-        ] });
+        friendRequestPopup(code, name);
       }
       return;
     }
@@ -154,8 +160,8 @@ export function initFriends(D) {
       popup({ title: kind === "battle" ? "Battle invite!" : "Trade invite!",
         text: `${f.name} wants to ${kind === "battle" ? "BATTLE" : "TRADE"} in ${region}${m.game ? " (" + String(m.game).slice(0, 12) + ")" : ""}! Join them?`,
         options: [
-          ["Yes", () => { send(code, { t: "reply", id: m.id, ok: true }); join(f, region, room, kind); }, "primary"],
-          ["No", () => send(code, { t: "reply", id: m.id, ok: false })],
+          ["Yes", () => { tell(code, { t: "reply", id: m.id, ok: true }); join(f, region, room, kind); }, "primary"],
+          ["No", () => tell(code, { t: "reply", id: m.id, ok: false })],
         ] });
     } else if (m.t === "reply" && pending && m.id === pending.id) {
       if (!m.ok) { D.cancelHost(); closeWaiting(); toast(`${f.name} can't play right now`, 3000); pending = null; }
@@ -198,6 +204,11 @@ export function initFriends(D) {
   }
   const monLine = (m) => m.egg ? "an Egg" : `${m.nick && m.nick.toUpperCase() !== m.name.toUpperCase() ? m.nick + " the " : ""}${m.name}, Lv. ${m.level}.`;
 
+  function friendRequestPopup(code, name) {
+    popup({ title: "Friend request", text: `${name || "Someone"} (${code}) added you as a friend. Add them back?`, options: [
+      ["Add friend", () => acceptRequest(code), "primary"], ["Not now", () => {}],
+    ] });
+  }
   function acceptRequest(code) {
     const r = requests.get(code);
     requests.delete(code); saveRequests();
@@ -205,6 +216,8 @@ export function initFriends(D) {
     save();
     const c = conns.get(code);
     if (c?.open) c.send(hello()); else dial(code);
+    relayTell(code, { t: "acc", name: me().name });
+    relayStatus(true);
     render();
     toast(`${r?.name || code} is now your friend`);
   }
@@ -214,7 +227,7 @@ export function initFriends(D) {
   async function invite(code, kind, preferGame) {
     const f = friend(code);
     if (!f) return;
-    if (!conns.get(code)?.open) return toast(`${f.name} isn't online right now`, 3000);
+    if (!isOn(f)) return toast(`${f.name} isn't online right now`, 3000);
     const regs = D.linkRegions(); // [{ id, g, game, save }]
     if (!regs.length) return toast("You need a Kanto or Hoenn game with a save to link", 3500);
     const go = async (r) => {
@@ -223,7 +236,7 @@ export function initFriends(D) {
       const room = await D.hostInvite(r);
       if (!room) { closeWaiting(); return; }
       pending = { id, code, room };
-      if (!send(code, { t: "invite", id, kind, region: r.id, game: r.game, room })) { D.cancelHost(); closeWaiting(); return toast(`${f.name} went offline`); }
+      if (!tell(code, { t: "invite", id, kind, region: r.id, game: r.game, room })) { D.cancelHost(); closeWaiting(); return toast(`${f.name} went offline`); }
       waitingText(`Invite sent! Waiting for ${f.name}…`);
     };
     const pick = preferGame && regs.find((r) => r.g === preferGame);
@@ -266,7 +279,7 @@ export function initFriends(D) {
   function waitingText(t) { $("#fWait .wm-say").textContent = t; }
   function closeWaiting() { $("#fWait").hidden = true; }
   $("#fWaitCancel").onclick = () => {
-    if (pending) send(pending.code, { t: "cancel" });
+    if (pending) tell(pending.code, { t: "cancel" });
     pending = null; D.cancelHost(); closeWaiting();
   };
   const vibrate = () => D.haptic?.("alert");
@@ -318,9 +331,8 @@ export function initFriends(D) {
     return box;
   }
   function showMon(mon) {
-    const n = [...conns.keys()].filter((c) => friend(c)).length;
-    if (!n) return toast("None of your friends are online");
-    broadcast({ t: "show", mon });
+    if (!data.friends.some(isOn)) return toast("None of your friends are online");
+    const n = tellAll({ t: "show", mon });
     toast(`Showed ${mon.nick || mon.name} to ${n} friend${n > 1 ? "s" : ""}`);
   }
   function render() {
@@ -338,13 +350,12 @@ export function initFriends(D) {
       const li = el("li");
       li.innerHTML = `<span class="fmn"><b>${esc(r.name)}</b><small>wants to be friends · ${code}</small></span>`;
       const a = el("button", "wm-opt fsm primary", "Add"); a.onclick = () => acceptRequest(code);
-      const d = el("button", "wm-opt fsm", "No"); d.onclick = () => { requests.delete(code); saveRequests(); render(); };
+      const d = el("button", "wm-opt fsm", "No"); d.onclick = () => { requests.delete(code); (data.declined ||= {})[code] = Date.now(); saveRequests(); render(); };
       li.append(a, d); rq.append(li);
     }
     $("#fRequestsBox").hidden = !requests.size;
     // friends: online first, then by name; tap a card to open it
     const fl = $("#fList"); fl.replaceChildren();
-    const isOn = (f) => !!conns.get(f.code)?.open;
     const n = data.friends.filter(isOn).length;
     $("#fCount").textContent = data.friends.length ? `${n} of ${data.friends.length} online` : "";
     if (!data.friends.length) fl.innerHTML = `<li class="empty">No friends yet. Share your code, or add theirs above.</li>`;
@@ -405,7 +416,11 @@ export function initFriends(D) {
     requests.delete(code);
     save(); render();
     start().then(() => dial(code));
-    toast("Friend added. They'll show up when you're both online.", 3500);
+    relayTell(code, { t: "req", name: me().name });
+    friend(code).reqAt = Date.now(); save();
+    relayStatus(true);
+    setTimeout(relayPoll, 1500);
+    toast("Friend request sent. They'll see it next time they open Pocket Link.", 4000);
   }
 
   $("#fAddBtn").onclick = () => { addByCode($("#fAddCode").value); $("#fAddCode").value = ""; };
@@ -448,13 +463,145 @@ export function initFriends(D) {
       if (!heard.has(code)) heard.set(code, Date.now());
       try { c.send({ t: "ping" }); } catch {}
     }
-    if (!conns.size || document.hidden) return;
+    if (document.hidden) return;
+    relayStatus();
+    if (!conns.size) { if ($("#friends")?.classList.contains("active")) render(); return; }
     const h = hello(), k = JSON.stringify([h.playing?.title, h.playing?.link, h.progress, h.name, data.activity]);
     if (k !== lastSent) { lastSent = k; broadcast(h); }
     if ($("#friends")?.classList.contains("active")) render(); // keeps "12 min" fresh
   }, 10000);
-  addEventListener("pagehide", () => { for (const c of conns.values()) { try { c.send({ t: "bye" }); } catch {} } });
-  document.addEventListener("visibilitychange", () => { if (!document.hidden && fpeer) { if (fpeer.disconnected) try { fpeer.reconnect(); } catch {} poll(); } });
+  addEventListener("pagehide", () => { for (const c of conns.values()) { try { c.send({ t: "bye" }); } catch {} } relayBye(); });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) { relayBye(); return; }
+    relayStatus(true); relayPoll();
+    if (fpeer) { if (fpeer.disconnected) try { fpeer.reconnect(); } catch {} poll(); }
+  });
+
+  // ---------- mailbox relay ----------
+  // Phone-to-phone links often can't be made on mobile data, and both phones had to be open at once.
+  // So friend requests, names, what you're playing, progress, party, and invites also go through a
+  // public message relay (ntfy.sh, plain HTTPS). Each friend code has a mailbox (requests and invites
+  // for you) and a status board (what friends see of you); their names are hashes of the code.
+  // The relay keeps messages for 12 hours, so a request waits until the other person opens the app.
+  const RELAY = D.RELAY;
+  const topicCache = new Map();
+  async function topic(kind, code) {
+    const k = kind + code;
+    if (!topicCache.has(k)) {
+      const h = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode("pocketlink/" + kind + "/" + code)));
+      topicCache.set(k, "pl" + kind[0] + [...h.slice(0, 12)].map((b) => b.toString(16).padStart(2, "0")).join(""));
+    }
+    return topicCache.get(k);
+  }
+  async function relayPost(t, m) {
+    if (!RELAY) return false;
+    let body = JSON.stringify({ ...m, from: data.me.code, v: 2 });
+    // the relay takes up to 4 KB as a message: drop the party, then the progress, if it's too long
+    if (body.length > 3800 && m.progress) body = JSON.stringify({ ...m, progress: m.progress.map((g) => ({ ...g, party: [] })), from: data.me.code, v: 2 });
+    if (body.length > 3800) body = JSON.stringify({ ...m, progress: [], team: null, from: data.me.code, v: 2 });
+    try { const r = await fetch(RELAY + "/" + (await topic(...t)), { method: "POST", body, keepalive: body.length < 60000 }); return r.ok; } catch { return false; }
+  }
+  function relayTell(code, m) { if (!RELAY) return false; relayPost(["mailbox", code], m); return true; }
+  // what friends see of you, on your status board: when it changes, and every few minutes so you stay "online"
+  let relayLast = "", relayLastAt = 0, relayOff = false;
+  function relayStatus(force) {
+    if (!RELAY || !data.friends.length) return;
+    const h = hello(), m = { t: "st", name: h.name, team: h.team, region: h.region, game: h.game };
+    if ("playing" in h) { m.playing = h.playing; m.progress = h.progress; }
+    const k = JSON.stringify([m.name, m.playing?.title, m.playing?.link, m.progress, m.team]);
+    const now = Date.now();
+    if (!force && !relayOff && k === relayLast && now - relayLastAt < 4 * 60000) return;
+    if (!force && k !== relayLast && now - relayLastAt < 15000 && !relayOff) return; // at most every 15 s
+    relayLast = k; relayLastAt = now; relayOff = false;
+    relayPost(["status", data.me.code], m);
+  }
+  function relayBye() {
+    if (!RELAY || !data.friends.length || relayOff) return;
+    relayOff = true;
+    relayPost(["status", data.me.code], { t: "st", bye: true, name: me().name });
+  }
+  // read your mailbox and your friends' status boards
+  let relaySince = 0, relayBusy = false;
+  const relaySeen = new Set();
+  async function relayPoll() {
+    if (!RELAY || relayBusy || document.hidden) return;
+    relayBusy = true;
+    try {
+      const mine = await topic("mailbox", data.me.code);
+      const boards = new Map();
+      for (const f of data.friends) boards.set(await topic("status", f.code), f.code);
+      const topics = [mine, ...boards.keys()].join(",");
+      const r = await fetch(`${RELAY}/${topics}/json?poll=1&since=${relaySince ? relaySince - 5 : "12h"}`, { cache: "no-store" });
+      if (!r.ok) return;
+      const lines = (await r.text()).split("\n").filter(Boolean);
+      let changed = false;
+      for (const line of lines) {
+        let ev; try { ev = JSON.parse(line); } catch { continue; }
+        if (ev.event !== "message" || !ev.id || relaySeen.has(ev.id)) continue;
+        relaySeen.add(ev.id);
+        relaySince = Math.max(relaySince, ev.time | 0);
+        let m; try { m = JSON.parse(ev.message); } catch { continue; }
+        if (!m || typeof m !== "object" || typeof m.t !== "string") continue;
+        const from = clean(m.from);
+        if (from.length !== 8 || from === data.me.code) continue;
+        const at = (ev.time | 0) * 1000;
+        if (ev.topic === mine) changed = onMailbox(from, m, at) || changed;
+        else if (boards.get(ev.topic) === from) changed = onStatus(from, m, at) || changed;
+      }
+      if (changed) { save(); render(); }
+    } catch (e) { console.warn("relay", e); } finally { relayBusy = false; }
+  }
+  function onMailbox(code, m, at) {
+    const f = friend(code), name = String(m.name || "").slice(0, 16);
+    // a message from a friend means they're online right now
+    if (f && Date.now() - at < RELAY_FRESH && at >= (f.relayAt || 0)) { f.relayAt = at; f.relayBye = false; }
+    if (m.t === "req") {
+      if (f) { // they added us back (or both added each other): just friends now
+        if (name) f.name = name;
+        if (!f.ackd) { f.ackd = true; relayTell(code, { t: "acc", name: me().name }); }
+        return true;
+      }
+      if (requests.has(code) || (data.declined?.[code] || 0) > at) return false;
+      requests.set(code, { name: name || "Someone", at });
+      saveRequests(); vibrate();
+      friendRequestPopup(code, name);
+      return true;
+    }
+    if (m.t === "acc") { if (f) { if (name) f.name = name; f.ackd = true; return true; } return false; }
+    if (!f) return false;
+    // invites and their answers are only good for a couple of minutes
+    if ((m.t === "invite" || m.t === "reply" || m.t === "cancel") && Date.now() - at > 120000) return false;
+    if (["invite", "reply", "cancel", "show"].includes(m.t)) onData(code, null, m);
+    return false;
+  }
+  function onStatus(code, m, at) {
+    const f = friend(code);
+    if (!f || m.t !== "st" || at < (f.relayAt || 0)) return false;
+    if (m.bye) {
+      f.relayBye = true; f.relayAt = at; f.seen = at;
+      if (!conns.get(code)?.open) { f.playing = null; for (const g of f.progress || []) g.now = false; }
+      return true;
+    }
+    f.relayBye = false; f.relayAt = at;
+    if (!conns.get(code)?.open) {
+      if (m.playing) m.playing = { ...m.playing, for: (+m.playing.for || 0) + Math.max(0, Date.now() - at) };
+      applyHello(f, m);
+    } else if (m.name) f.name = String(m.name).slice(0, 16);
+    f.ackd = true;
+    return true;
+  }
+  // a request still waiting from last time: ask again once when the app opens
+  if (requests.size) setTimeout(() => { const [code, r] = [...requests][0] || []; if (code && requests.has(code) && $("#fPop").hidden) friendRequestPopup(code, r.name); }, 2500);
+  if (RELAY) {
+    setTimeout(() => {
+      relayStatus(true); relayPoll();
+      // friends we've never actually reached: send the request again (every few hours), through the mailbox
+      let any = false;
+      for (const f of data.friends) if (!f.ackd && !f.seen && Date.now() - (f.reqAt || 0) > 3 * 3600000) { f.reqAt = Date.now(); relayTell(f.code, { t: "req", name: me().name }); any = true; }
+      if (any) save();
+    }, 1200);
+    setInterval(relayPoll, 10000);
+  }
 
   // play together (together.js): position updates go to every online friend, only while you allow it
   const net = {
