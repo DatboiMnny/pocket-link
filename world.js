@@ -398,6 +398,7 @@ export function romGameData(rom) {
   if (stats == null) return null;
   return {
     types: (sp) => { const o = stats + sp * 28; return o + 8 <= rom.length ? [rom[o + 6], rom[o + 7]] : null; },
+    growth: (sp) => { const o = stats + sp * 28 + 19; return o < rom.length ? rom[o] : 0; },
     move: moves == null ? null : (id) => { const o = moves + id * 12; return o + 12 <= rom.length ? { power: rom[o + 1], type: rom[o + 2] } : null; },
   };
 }
@@ -419,4 +420,105 @@ export function identifySave(bytes) {
     if (best > 0) fams = fams.filter((f) => valid(f) === best);
   }
   return { fam: fams.length === 1 ? fams[0] : null, maybe: fams, unbound: false };
+}
+
+// ---------- PC boxes ----------
+// The PC (PokemonStorage) fills sections 5-13: the current box (4 bytes), then 14 boxes x 30 Pokémon of
+// 80 bytes each (a party Pokémon without its battle stats). Nintendo's games put 3968 bytes in each
+// section; Unbound uses 4080 (checked on the real game: box 1 slot 1 lands at section 5 + 4, unchanged).
+export const BOXES = 14, BOX_SLOTS = 30;
+const storageSize = (unbound) => (unbound ? 0xFF0 : DATA);
+function boxAt(save, unbound, off) { const ds = storageSize(unbound); return save.sec[5 + Math.floor(off / ds)] + (off % ds); }
+// every Pokémon in the PC: [{ box, slot, raw (80 bytes) }]
+export function readBoxesRaw(bytes, unbound) {
+  const save = readSave(bytes);
+  if (!save) return null;
+  const out = [];
+  for (let i = 0; i < BOXES * BOX_SLOTS; i++) {
+    const off = 4 + i * 80, raw = new Uint8Array(80);
+    for (let j = 0; j < 80; j++) raw[j] = bytes[boxAt(save, unbound, off + j)];
+    if (!u32(raw, 0) && !u32(raw, 4)) continue;
+    out.push({ box: Math.floor(i / BOX_SLOTS), slot: i % BOX_SLOTS, raw });
+  }
+  return out;
+}
+// the first empty spot in the PC, or null
+export function freeBoxSlot(bytes, unbound) {
+  const save = readSave(bytes);
+  if (!save) return null;
+  for (let i = 0; i < BOXES * BOX_SLOTS; i++) {
+    const o = 4 + i * 80;
+    let empty = true;
+    for (let j = 0; j < 8 && empty; j++) if (bytes[boxAt(save, unbound, o + j)]) empty = false;
+    if (empty) return { box: Math.floor(i / BOX_SLOTS), slot: i % BOX_SLOTS };
+  }
+  return null;
+}
+// write `count` bytes at storage offsets (or zeros), then fix the checksums of the sections touched
+function writeSpan(bytes, save, map, start, data, len) {
+  const touched = new Map();
+  for (let j = 0; j < len; j++) {
+    const o = map(start + j), sec = Math.floor((o % (14 * SECTOR)) / SECTOR) , base = o - (o % SECTOR);
+    touched.set(base, Math.max(touched.get(base) || 0, (o - base) + 1));
+  }
+  const sizes = new Map();
+  for (const [o, end] of touched) {
+    const stored = u16(bytes, o + 0xFF6);
+    let sum = 0, n = 0;
+    for (let k = 0; k < 0xFF0; k += 4) {
+      sum = (sum + u32(bytes, o + k)) >>> 0;
+      if (k + 4 >= end && (((sum >>> 16) + (sum & 0xFFFF)) & 0xFFFF) === stored) { n = k + 4; break; }
+    }
+    if (!n) throw new SaveEditError("This save's layout isn't one Pocket Link knows, so it won't change it.");
+    sizes.set(o, n);
+  }
+  for (let j = 0; j < len; j++) bytes[map(start + j)] = data ? data[j] : 0;
+  for (const [o, n] of sizes) put16(bytes, o + 0xFF6, checksum(bytes, o, n));
+}
+// put an 80-byte Pokémon (or nothing, to empty it) into a PC slot
+export function writeBoxMon(bytes, unbound, box, slot, raw) {
+  const save = readSave(bytes);
+  if (!save) throw new SaveEditError("That save couldn't be read.");
+  if (raw && (raw.length < 80 || !readMon(Uint8Array.from({ length: 100 }, (_, i) => (i < 80 ? raw[i] : 0)), 0, () => "x", 0xFFFF))) throw new SaveEditError("That Pokémon's data isn't valid.");
+  const start = 4 + (box * BOX_SLOTS + slot) * 80;
+  writeSpan(bytes, save, (off) => boxAt(save, unbound, off), start, raw ? raw.subarray(0, 80) : null, 80);
+  if (!readSave(bytes)) throw new SaveEditError("Writing the save didn't work.");
+  return bytes;
+}
+// take a Pokémon out of the party (the rest move up, like the game does)
+export function removePartyMon(bytes, fam, index) {
+  const save = readSave(bytes);
+  if (!save) throw new SaveEditError("That save couldn't be read.");
+  const at = (off) => sb1(save, PARTY_OFF[fam] + off);
+  const count = bytes[at(0)];
+  if (index < 0 || index >= count) throw new SaveEditError("That party slot is empty.");
+  const party = [];
+  for (let i = 0; i < count; i++) { const m = new Uint8Array(100); for (let j = 0; j < 100; j++) m[j] = bytes[at(4 + i * 100 + j)]; party.push(m); }
+  party.splice(index, 1);
+  const flat = new Uint8Array(4 + 600);
+  flat[0] = count - 1;
+  for (let j = 1; j < 4; j++) flat[j] = bytes[at(j)];
+  party.forEach((m, i) => flat.set(m, 4 + i * 100));
+  writeSpan(bytes, save, (off) => sb1(save, PARTY_OFF[fam] + off), 0, flat, 604);
+  return bytes;
+}
+// A Pokémon in the PC has no level byte: work it out from its experience and its growth rate (0-5).
+export function levelFromExp(exp, growth) {
+  const f = [
+    (n) => n ** 3,
+    (n) => n <= 50 ? Math.floor(n ** 3 * (100 - n) / 50) : n <= 68 ? Math.floor(n ** 3 * (150 - n) / 100) : n <= 98 ? Math.floor(n ** 3 * Math.floor((1911 - 10 * n) / 3) / 500) : Math.floor(n ** 3 * (160 - n) / 100),
+    (n) => n <= 15 ? Math.floor(n ** 3 * (Math.floor((n + 1) / 3) + 24) / 50) : n <= 36 ? Math.floor(n ** 3 * (n + 14) / 50) : Math.floor(n ** 3 * (Math.floor(n / 2) + 32) / 50),
+    (n) => Math.floor(1.2 * n ** 3 - 15 * n ** 2 + 100 * n - 140),
+    (n) => Math.floor(4 * n ** 3 / 5),
+    (n) => Math.floor(5 * n ** 3 / 4),
+  ][growth] || ((n) => n ** 3);
+  let lv = 1;
+  while (lv < 100 && f(lv + 1) <= exp) lv++;
+  return lv;
+}
+// species and experience of a stored Pokémon (80 or 100 bytes)
+export function speciesExp(raw) {
+  const pid = u32(raw, 0), otid = u32(raw, 4), key = (pid ^ otid) >>> 0, gi = ORDER[pid % 24].indexOf("G");
+  const w = (k) => (u32(raw, 32 + gi * 12 + k) ^ key) >>> 0;
+  return { species: w(0) & 0xFFFF, exp: w(4) };
 }

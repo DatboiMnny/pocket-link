@@ -1,4 +1,4 @@
-import { compareTeams, typeName } from "./compare.js?v=2026.12.14-3";
+import { compareTeams, typeName } from "./compare.js?v=2026.12.14-5";
 // Friends: friend codes, who's online, shared teams, and trade/battle invites.
 // There's no server of our own. While the app is open it listens on a PeerJS id made from
 // your friend code, and talks to friends directly over WebRTC data channels.
@@ -24,12 +24,14 @@ export function initFriends(D) {
   data.share ??= true;
   data.activity ??= true; // friends see what you're playing and how far you are
   data.requests ||= {};   // people who added you, kept until you answer
+  data.discoverable ??= false; // show me in "People you may know" (off until you turn it on)
+  data.hidden ||= {};          // people you've hidden from "People you may know"
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(data)); } catch {} };
   save();
   const friend = (code) => data.friends.find((f) => f.code === code);
 
   // ---------- presence ----------
-  let fpeer = null, starting = null, pollTimer = 0, peerState = "off", dupTries = 0, retries = 0, relayOkAt = 0;
+  let fpeer = null, starting = null, pollTimer = 0, peerState = "off", dupTries = 0, retries = 0, relayOkAt = 0, editing = false;
   const conns = new Map(); // code -> open DataConnection
   const requests = new Map(Object.entries(data.requests)); // code -> { name, hello } (people who added you)
   const saveRequests = () => { data.requests = Object.fromEntries(requests); save(); };
@@ -266,104 +268,216 @@ export function initFriends(D) {
     } else waitingText(t);
   });
 
-  // ---------- Unbound trades ----------
-  // 1. you offer one of your Pokémon  2. your friend picks one of theirs  3. you say yes
-  // 4. your save gets theirs, then theirs gets yours. If their side fails, yours is put back from the backup.
-  let ut = null; // the trade in progress: { id, code, role: "from"|"to", mine, theirs, backup }
+  // ---------- Unbound trades and gifts: Poké Balls ----------
+  // A trade or gift arrives as a Poké Ball. Open it to see the Pokémon, then (for a trade) pick one of
+  // yours from your team or PC to send back. The one who started it says yes last, then both saves change.
+  // A gift leaves the sender's save only once the friend has kept it. Nothing waits on a screen: balls and
+  // offers are kept (trades for 30 minutes, gifts for 12 hours) and can be opened later.
+  data.balls ||= [];  // Poké Balls for you: { id, code, kind, raw, at }
+  data.sent ||= {};   // what you sent: id -> { code, kind, give, at, stage }
+  const TRADE_TTL = 30 * 60000, GIFT_TTL = 12 * 3600000;
   const monText = (m) => m.egg ? "an Egg" : `${m.nick && m.nick.toUpperCase() !== String(m.name).toUpperCase() ? m.nick + " the " : ""}${m.name} (Lv. ${m.level})`;
-  function pickMon(title, text, list, onPick, noLabel = "Cancel", onNo = () => {}) {
-    const box = el("div", "fpick");
-    for (const m of list) {
-      const b = el("button", "fpmon big" + (m.shiny ? " shiny" : ""));
-      b.append(monIcon(m), el("span", "", m.egg ? "Egg" : m.nick && m.nick.toUpperCase() !== String(m.name).toUpperCase() ? `${m.nick} (${m.name})` : m.name), el("i", "", m.egg ? "" : "Lv" + m.level));
-      b.onclick = () => { closePopup(); onPick(m); };
-      box.append(b);
-    }
-    popup({ title, text, body: box, options: [[noLabel, onNo]] });
+  const strip = (m) => { const { raw, slot, box, pid, where, ...rest } = m; return rest; };
+  const giveOf = (m) => ({ where: m.where, slot: m.slot, box: m.box, pid: m.pid, name: m.name, nick: m.nick, level: m.level, egg: m.egg, shiny: m.shiny });
+  const newId = () => Math.random().toString(36).slice(2, 10);
+  function tidyBalls() {
+    const now = Date.now();
+    data.balls = data.balls.filter((b) => now - b.at < (b.kind === "gift" ? GIFT_TTL : TRADE_TTL) && (friend(b.code) || (b.kind === "gift" && b.name)));
+    for (const [id, x] of Object.entries(data.sent)) if (now - x.at > (x.kind === "gift" ? GIFT_TTL : TRADE_TTL) + 600000 && x.stage !== "remove") delete data.sent[id];
   }
-  function ubOffer(f) {
+  // pick one of your Pokémon: Team or PC
+  function pickYours(title, text, onPick, getting) {
     const why = D.ubTrade.blocked();
     if (why) return toast(why, 4000);
-    if (ut) return toast("You're already in the middle of a trade", 3000);
-    let party; try { party = D.ubTrade.party(); } catch (e) { return toast("Couldn't read your Unbound save", 4000); }
-    if (!party.length) return toast("Your Unbound party is empty", 3000);
-    pickMon(`Trade with ${f.name}`, "Pick the Pokémon you'll offer. Then they pick one of theirs.", party, (m) => {
-      if (D.ubTrade.blocked()) return toast(D.ubTrade.blocked(), 4000);
-      const id = Math.random().toString(36).slice(2, 10);
-      ut = { id, code: f.code, role: "from", mine: m, at: Date.now() };
-      tell(f.code, { t: "ut", s: "offer", id, mon: strip(m), raw: m.raw });
-      waiting(`Offered ${monText(m)}. Waiting for ${f.name} to pick one of theirs…`);
-      $("#fWait .wm-h").textContent = "Unbound trade";
+    let all; try { all = D.ubTrade.pokemon(); } catch { return toast("Couldn't read your Unbound save", 4000); }
+    if (!all.length) return toast("You don't have any Pokémon in Unbound yet", 3000);
+    const box = el("div", "fpickwrap");
+    const tabs = el("div", "fpicktabs"), grid = el("div", "fpick");
+    let where = "party";
+    const show = () => {
+      for (const b of tabs.children) b.classList.toggle("on", b.dataset.w === where);
+      grid.replaceChildren();
+      const list = all.filter((m) => m.where === where);
+      if (!list.length) grid.append(el("p", "fnote", where === "party" ? "Your team is empty." : "No Pokémon in PC boxes 1-13."));
+      let lastBox = -1;
+      for (const m of list) {
+        if (where === "pc" && m.box !== lastBox) { lastBox = m.box; grid.append(el("b", "fboxname", "Box " + (m.box + 1))); }
+        const b = el("button", "fpmon big" + (m.shiny ? " shiny" : ""));
+        b.append(monIcon(m), el("span", "", m.egg ? "Egg" : m.nick && m.nick.toUpperCase() !== String(m.name).toUpperCase() ? `${m.nick} (${m.name})` : m.name), el("i", "", m.egg ? "" : "Lv" + m.level));
+        b.onclick = () => {
+          const no = D.ubTrade.canGive(m, getting);
+          if (no) return toast(no, 4000);
+          closePopup(); onPick(m);
+        };
+        grid.append(b);
+      }
+    };
+    for (const [w, label] of [["party", "Team"], ["pc", "PC"]]) { const b = el("button", "", label); b.dataset.w = w; b.onclick = () => { where = w; show(); }; tabs.append(b); }
+    box.append(tabs, grid); show();
+    popup({ title, text, body: box, options: [["Cancel", () => {}]] });
+  }
+  // who someone is, friend or not (gifts can go to any code)
+  const who = (code, name) => friend(code) || { code, name: name || code, stranger: true };
+  function sendBall(f, kind) {
+    if (kind === "trade" && !isOn(f)) return toast(`${f.name} isn't online right now`, 3000);
+    pickYours(kind === "gift" ? `A gift for ${f.name}` : `Trade with ${f.name}`,
+      kind === "gift" ? "Pick the Pokémon to give. It leaves your save once they keep it." : "Pick the Pokémon you'll offer. They open your Poké Ball and pick one of theirs.",
+      (m) => {
+        const id = newId();
+        data.sent[id] = { code: f.code, name: f.name, kind, give: giveOf(m), at: Date.now(), stage: "sent" };
+        save();
+        tell(f.code, { t: "ut", s: "offer", id, kind, mon: strip(m), raw: m.raw, name: me().name });
+        haptic("tap");
+        toast(kind === "gift" ? `Poké Ball sent to ${f.name}! It leaves your save once they take it.` : `Poké Ball sent! You'll get one back when ${f.name} picks a Pokémon.`, 5000);
+        render();
+      }, kind === "trade" ? { length: 100 } : null); // a trade could bring a team Pokémon back, so it's checked again when you say yes
+  }
+  // the Poké Ball: tap it, it wobbles and opens, and there's the Pokémon
+  function openBall({ title, text, raw, mon, buttons }) {
+    const wrap = el("div", "pball-wrap");
+    const ball = el("button", "pball"); ball.setAttribute("aria-label", "Open the Poké Ball");
+    ball.append(el("i", "top"), el("i", "mid"), el("i", "bot"));
+    const reveal = el("div", "preveal"); reveal.hidden = true;
+    const info = mon || D.ubTrade.monInfo(raw);
+    if (info) {
+      reveal.append(el("b", "pname" + (info.shiny ? " shiny" : ""), (info.shiny ? "★ " : "") + (info.egg ? "An Egg!" : info.name)));
+      const bits = [];
+      if (!info.egg) bits.push("Lv. " + info.level);
+      if (info.nick && !info.egg && info.nick.toUpperCase() !== String(info.name).toUpperCase()) bits.push(`“${info.nick}”`);
+      const ty = (info.ty || []).filter((t, k, a) => a.indexOf(t) === k).map(typeName).filter(Boolean);
+      if (ty.length) bits.push(ty.join("/"));
+      reveal.append(el("span", "pbits", bits.join(" · ")));
+      if (info.st) reveal.append(el("span", "pbits", `HP ${info.st[0]} · Atk ${info.st[1]} · Def ${info.st[2]} · SpA ${info.st[4]} · SpD ${info.st[5]} · Spe ${info.st[3]}`));
+    } else reveal.append(el("b", "pname", "Something went wrong with this one."));
+    const row = el("div", "wm-btns preveal-btns"); row.hidden = true;
+    for (const [label, fn, cls] of buttons(info)) { const b = el("button", "wm-opt " + (cls || ""), label); b.onclick = () => { closePopup(); fn(); }; row.append(b); }
+    ball.onclick = () => {
+      if (ball.classList.contains("open")) return;
+      haptic("tap"); ball.classList.add("open");
+      setTimeout(() => { reveal.hidden = false; row.hidden = false; if (info?.shiny) haptic("alert"); }, 650);
+    };
+    wrap.append(ball, el("p", "fnote ptap", "Tap the Poké Ball"), reveal, row);
+    popup({ title, text, body: wrap, options: [["Later", () => {}]] });
+  }
+  function openIncoming(b) {
+    const f = who(b.code, b.name);
+    if (b.kind !== "gift" && f.stranger) return;
+    const why = D.ubTrade.blocked();
+    openBall({
+      title: b.kind === "gift" ? `A gift from ${f.name}!` : `${f.name} wants to trade!`, raw: b.raw,
+      text: b.kind === "gift" && why ? why + " It'll wait here (up to 12 hours)." : "",
+      buttons: (info) => !info ? [["Close", () => {}]] : b.kind === "gift"
+        ? [["Keep it!", () => keepGift(b, info), "primary"], ["No thanks", () => declineBall(b)]]
+        : [["Pick one to send back", () => counterBall(b, info), "primary"], ["No thanks", () => declineBall(b)]],
     });
   }
-  const strip = (m) => { const { raw, slot, pid, ...rest } = m; return rest; };
+  const dropBall = (b) => { data.balls = data.balls.filter((x) => x.id !== b.id); save(); render(); };
+  function declineBall(b) { tell(b.code, { t: "ut", s: "no", id: b.id }); dropBall(b); }
+  function keepGift(b, info) {
+    try {
+      const { placed } = D.ubTrade.apply(null, b.raw);
+      tell(b.code, { t: "ut", s: "got", id: b.id });
+      dropBall(b); haptic("ok");
+      popup({ title: "It's yours!", mon: info, text: `${monText(info)} is in ${placed}. Load Unbound and check your PC to find it.`, options: [["Great!", () => {}]] });
+    } catch (e) { toast("Couldn't keep it: " + (e?.message || e), 5000); }
+  }
+  function ballPopup(b) {
+    const f = who(b.code, b.name);
+    if (b.kind === "gift") popup({ title: "You received a Pokémon for Unbound!", text: `${f.name}${f.stranger ? " (" + f.code + ")" : ""} sent you a Pokémon. Open the Poké Ball and it goes to your PC. Then load Unbound and check your PC.`, options: [["Open it", () => openIncoming(b), "primary"], ["Later", () => {}]] });
+    else popup({ title: `${f.name} sent you a Poké Ball!`, text: "They want to trade. Open it to see who's inside.", options: [["Open it", () => openIncoming(b), "primary"], ["Later", () => {}]] });
+  }
+  let waitingOn = {}; // id -> { give, getRaw, info, code }: you sent your pick back and wait for their yes
+  function counterBall(b, theirs) {
+    const f = friend(b.code);
+    pickYours(`For ${monText(theirs)}`, "Pick one of yours to send back. Your team or your PC.", (mine) => {
+      if (D.ubTrade.blocked()) return toast(D.ubTrade.blocked(), 4000);
+      waitingOn[b.id] = { give: giveOf(mine), getRaw: b.raw, info: theirs, code: b.code, mine };
+      tell(b.code, { t: "ut", s: "counter", id: b.id, mon: strip(mine), raw: mine.raw });
+      dropBall(b);
+      toast(`Sent ${monText(mine)} back in a Poké Ball. Waiting for ${f?.name || "them"} to say yes…`, 5000);
+    }, unb64len(b.raw));
+  }
+  const unb64len = (raw) => { try { return { length: atob(raw).length }; } catch { return null; } };
   function onUbTrade(f, m) {
     const id = String(m.id || "").slice(0, 12);
+    tidyBalls();
     if (m.s === "offer") {
-      if (ut) return tell(f.code, { t: "ut", s: "busy", id });
-      const theirs = D.ubTrade.monInfo(m.raw);
-      if (!theirs) return;
-      vibrate();
-      const why = D.ubTrade.blocked();
-      if (why) { popup({ title: "Unbound trade", text: `${f.name} wants to trade ${monText(theirs)}, but: ${why}`, options: [["OK", () => tell(f.code, { t: "ut", s: "no", id, why })]] }); return; }
-      let party; try { party = D.ubTrade.party(); } catch { party = []; }
-      ut = { id, code: f.code, role: "to", theirs, theirsRaw: m.raw, at: Date.now() };
-      pickMon(`${f.name} offers ${monText(theirs)}`, "Pick one of yours to trade for it.", party, (mine) => {
-        if (!ut || ut.id !== id) return;
-        if (D.ubTrade.blocked()) { toast(D.ubTrade.blocked(), 4000); tell(f.code, { t: "ut", s: "no", id }); ut = null; return; }
-        ut.mine = mine;
-        tell(f.code, { t: "ut", s: "counter", id, mon: strip(mine), raw: mine.raw });
-        waiting(`You offered ${monText(mine)}. Waiting for ${f.name} to say yes…`);
-        $("#fWait .wm-h").textContent = "Unbound trade";
-      }, "No thanks", () => { tell(f.code, { t: "ut", s: "no", id }); ut = null; });
+      if (!["trade", "gift"].includes(m.kind || "trade") || !m.raw || data.balls.some((b) => b.id === id)) return;
+      if (!D.ubTrade.monInfo(m.raw)) return;
+      const b = { id, code: f.code, name: f.name, kind: m.kind || "trade", raw: m.raw, at: Date.now() };
+      data.balls.push(b); save(); render(); vibrate();
+      ballPopup(b);
       return;
     }
-    if (!ut || ut.id !== id || ut.code !== f.code) return;
-    if (m.s === "no" || m.s === "busy") {
-      closeWaiting(); closePopup();
-      toast(m.s === "busy" ? `${f.name} is busy with another trade` : `${f.name} said no${m.why ? ": " + String(m.why).slice(0, 80) : ""}`, 4000);
-      ut = null; return;
-    }
-    if (m.s === "counter" && ut.role === "from") {
-      const theirs = D.ubTrade.monInfo(m.raw);
-      if (!theirs) return;
-      closeWaiting();
-      ut.theirsRaw = m.raw; ut.theirs = theirs;
-      popup({ title: "Trade?", mon: theirs, text: `${f.name} offers ${monText(theirs)} for your ${monText(ut.mine)}. Trade?`, options: [
-        ["Trade!", () => {
-          if (!ut || ut.id !== id) return;
-          try { ut.backup = D.ubTrade.apply(ut.mine.slot, ut.mine.pid, ut.theirsRaw); }
-          catch (e) { toast("Couldn't trade: " + (e?.message || e), 5000); tell(f.code, { t: "ut", s: "no", id, why: "the trade couldn't be saved on their side" }); ut = null; return; }
-          tell(f.code, { t: "ut", s: "ok", id });
-          waiting(`Sending ${monText(ut.mine)} to ${f.name}…`); $("#fWait .wm-h").textContent = "Unbound trade";
-          // if their side never answers, keep the trade but say so
-          const myId = id;
-          setTimeout(() => { if (ut?.id === myId) { closeWaiting(); toast(`${f.name} didn't confirm. You have ${ut.theirs.name}; check with them that they got yours.`, 6000); ut = null; } }, 120000);
-        }, "primary"],
-        ["No", () => { tell(f.code, { t: "ut", s: "no", id }); ut = null; }],
-      ] });
+    const sent = data.sent[id];
+    if (m.s === "no") {
+      if (sent && sent.code === f.code) { delete data.sent[id]; save(); render(); toast(`${f.name} said no thanks${sent.give ? " to " + sent.give.name : ""}`, 4000); }
+      if (waitingOn[id]) { delete waitingOn[id]; toast(`${f.name} changed their mind about the trade`, 4000); }
       return;
     }
-    if (m.s === "ok" && ut.role === "to") {
-      closeWaiting();
-      try { D.ubTrade.apply(ut.mine.slot, ut.mine.pid, ut.theirsRaw); }
-      catch (e) { tell(f.code, { t: "ut", s: "fail", id }); toast("The trade couldn't be saved: " + (e?.message || e), 6000); ut = null; return; }
-      tell(f.code, { t: "ut", s: "done", id });
-      haptic("ok");
-      popup({ title: "Traded!", mon: ut.theirs, text: `You sent ${monText(ut.mine)} and got ${monText(ut.theirs)}. It's in your party next time you load Unbound.`, options: [["Great!", () => {}]] });
-      ut = null; return;
+    // a gift was kept: now it leaves your save (later, if you're playing right now)
+    if (m.s === "got" && sent && sent.kind === "gift" && sent.code === f.code) { sent.stage = "remove"; save(); finishGifts(); render(); return; }
+    // they picked one to send back: your yes
+    if (m.s === "counter" && sent && sent.kind === "trade" && sent.code === f.code && m.raw) {
+      const theirs = D.ubTrade.monInfo(m.raw);
+      if (!theirs) return;
+      sent.stage = "answer"; sent.counter = m.raw; save(); vibrate();
+      const ask = () => openBall({
+        title: `${f.name} sent a Poké Ball back!`, raw: m.raw, mon: theirs,
+        buttons: () => [[`Trade my ${sent.give.name}`, () => confirmTrade(f, id), "primary"], ["No", () => { tell(f.code, { t: "ut", s: "no", id }); delete data.sent[id]; save(); render(); }]],
+      });
+      popup({ title: "Trade", text: `${f.name} picked a Pokémon to trade for your ${sent.give.name}.`, options: [["Open it", ask, "primary"], ["Later", () => {}]] });
+      render();
+      return;
     }
-    if (m.s === "done" && ut.role === "from") {
-      closeWaiting(); haptic("ok");
-      popup({ title: "Traded!", mon: ut.theirs, text: `You sent ${monText(ut.mine)} and got ${monText(ut.theirs)}. It's in your party next time you load Unbound.`, options: [["Great!", () => {}]] });
-      ut = null; return;
+    // you sent yours back and they said yes: your save changes now
+    if (m.s === "ok" && waitingOn[id] && waitingOn[id].code === f.code) {
+      const w = waitingOn[id]; delete waitingOn[id];
+      try {
+        const { placed } = D.ubTrade.apply(w.give, w.getRaw);
+        tell(f.code, { t: "ut", s: "done", id }); haptic("ok");
+        popup({ title: "Traded!", mon: w.info, text: `You sent ${monText(w.mine)} and got ${monText(w.info)}. It's in ${placed} next time you load Unbound.`, options: [["Great!", () => {}]] });
+      } catch (e) { tell(f.code, { t: "ut", s: "fail", id }); toast("The trade couldn't be saved: " + (e?.message || e), 6000); }
+      return;
     }
-    if (m.s === "fail" && ut.role === "from") {
-      closeWaiting();
-      const back = ut.backup && D.ubTrade.undo(ut.backup);
-      toast(back ? `${f.name}'s side couldn't be saved, so the trade was undone. You still have ${ut.mine.name}.` : `${f.name}'s side couldn't be saved.`, 6000);
-      ut = null;
+    if (m.s === "done" && sent && sent.stage === "done" && sent.code === f.code) { delete data.sent[id]; save(); render(); return; }
+    if (m.s === "fail" && sent && sent.code === f.code) {
+      const back = sent.backup && D.ubTrade.undo(sent.backup);
+      delete data.sent[id]; save(); render();
+      toast(back ? `${f.name}'s side couldn't be saved, so the trade was undone. You still have ${sent.give.name}.` : `${f.name}'s side couldn't be saved.`, 6000);
     }
+  }
+  function confirmTrade(f, id) {
+    const sent = data.sent[id];
+    if (!sent?.counter) return;
+    try {
+      const { backup, placed } = D.ubTrade.apply(sent.give, sent.counter);
+      const theirs = D.ubTrade.monInfo(sent.counter);
+      sent.stage = "done"; sent.backup = backup; delete sent.counter; save();
+      tell(f.code, { t: "ut", s: "ok", id }); haptic("ok");
+      popup({ title: "Traded!", mon: theirs, text: `You sent ${monText(sent.give)} and got ${monText(theirs)}. It's in ${placed} next time you load Unbound.`, options: [["Great!", () => {}]] });
+      render();
+    } catch (e) {
+      toast("Couldn't trade: " + (e?.message || e), 5000);
+      tell(f.code, { t: "ut", s: "no", id }); delete data.sent[id]; save(); render();
+    }
+  }
+  // kept gifts leave your save; if you're playing right now, that waits until you quit
+  function finishGifts() {
+    for (const [id, x] of Object.entries(data.sent)) {
+      if (x.stage !== "remove") continue;
+      if (D.ubTrade.blocked()) continue;
+      try { D.ubTrade.apply(x.give, null); toast(`${friend(x.code)?.name || x.name || "They"} took your gift: ${monText(x.give)}`, 4000); }
+      catch (e) { console.warn("gift", e); toast("Your gift was kept, but it couldn't be taken out of your save: " + (e?.message || e), 6000); }
+      delete data.sent[id]; save(); render();
+    }
+  }
+  setInterval(() => { if (Object.values(data.sent).some((x) => x.stage === "remove")) finishGifts(); }, 5000);
+  function cancelSent(id) {
+    const x = data.sent[id];
+    if (!x) return;
+    if (x.stage === "remove" || x.stage === "done") return toast("That one's already done", 3000);
+    tell(x.code, { t: "ut", s: "no", id }); delete data.sent[id]; save(); render();
   }
   const haptic = (k) => D.haptic?.(k);
 
@@ -432,7 +546,7 @@ export function initFriends(D) {
     box.querySelector(".fpbody").replaceChildren(...(body ? [body] : []));
     const ic = box.querySelector(".fmon");
     ic.hidden = !mon; if (mon) ic.replaceChildren(monIcon(mon));
-    const row = box.querySelector(".wm-btns"); row.innerHTML = "";
+    const row = box.querySelector(".wmcard > .wm-btns"); row.innerHTML = "";
     for (const [label, fn, cls] of options) {
       const b = document.createElement("button"); b.className = "wm-opt " + (cls || ""); b.textContent = label;
       b.onclick = () => { closePopup(); fn(); };
@@ -445,7 +559,6 @@ export function initFriends(D) {
   function waitingText(t) { $("#fWait .wm-say").textContent = t; }
   function closeWaiting() { $("#fWait").hidden = true; }
   $("#fWaitCancel").onclick = () => {
-    if (ut) { tell(ut.code, { t: "ut", s: "no", id: ut.id }); ut = null; closeWaiting(); return; }
     if (pending) tell(pending.code, { t: "cancel" });
     pending = null; D.cancelHost(); closeWaiting();
   };
@@ -521,12 +634,49 @@ export function initFriends(D) {
       const d = el("button", "wm-opt fsm", "No"); d.onclick = () => { requests.delete(code); (data.declined ||= {})[code] = Date.now(); saveRequests(); render(); };
       li.append(a, d); rq.append(li);
     }
-    $("#fRequestsBox").hidden = !requests.size;
+    if (!requests.size) rq.append(el("li", "empty", "No friend requests right now."));
+    // Poké Balls waiting for you
+    tidyBalls();
+    const bl = $("#fBalls"); bl.replaceChildren();
+    if (!data.balls.length) bl.append(el("li", "empty", "Nothing yet. When a friend sends you a trade or a gift, it shows up here."));
+    for (const b of [...data.balls].reverse()) {
+      const fr = who(b.code, b.name);
+      const li = el("li", "fballrow");
+      const ball = el("button", "pball mini"); ball.append(el("i", "top"), el("i", "mid"), el("i", "bot")); ball.setAttribute("aria-label", "Open");
+      ball.onclick = () => openIncoming(b);
+      const nm = el("span", "fmn"); nm.append(el("b", "", fr.name), el("small", "", (b.kind === "gift" ? "sent you a gift" : "wants to trade") + " · " + ago(b.at)));
+      const open = el("button", "wm-opt fsm primary", "Open"); open.onclick = () => openIncoming(b);
+      li.append(ball, nm, open); bl.append(li);
+    }
+    // what you sent that's still waiting
+    const sl = $("#fSent"); sl.replaceChildren();
+    for (const fr of data.friends.filter((x) => !x.ackd && !x.seen)) {
+      const li = el("li");
+      li.append(el("span", "fdot off"));
+      const nm = el("span", "fmn"); nm.append(el("b", "", fr.name), el("small", "", "Friend request sent · waiting for them")); li.append(nm);
+      const c = el("button", "wm-opt fsm", "Cancel"); c.onclick = () => removeFriend(fr, true); li.append(c);
+      sl.append(li);
+    }
+    for (const [id, x] of Object.entries(data.sent)) {
+      const fr = who(x.code, x.name);
+      const li = el("li");
+      li.append(monIcon(x.give));
+      const what = x.stage === "answer" ? "picked one for you: open it to say yes" : x.stage === "remove" ? "kept it (leaves your save when you're not playing)" : x.stage === "done" ? "finishing…" : "hasn't opened it yet";
+      const nm = el("span", "fmn"); nm.append(el("b", "", `${x.kind === "gift" ? "Gift" : "Trade"}: ${x.give.name} → ${fr.name}`), el("small", "", what)); li.append(nm);
+      if (x.stage === "answer") { const o = el("button", "wm-opt fsm primary", "Open"); o.onclick = () => onUbTrade(fr, { t: "ut", s: "counter", id, raw: x.counter }); li.append(o); }
+      if (x.stage === "sent" || x.stage === "answer") { const c = el("button", "wm-opt fsm", "Cancel"); c.onclick = () => cancelSent(id); li.append(c); }
+      sl.append(li);
+    }
+    if (!sl.children.length) sl.append(el("li", "empty", "Nothing waiting."));
+    const waitingN = requests.size + data.balls.length + Object.values(data.sent).filter((x) => x.stage === "answer").length;
+    $("#fReqCount").textContent = waitingN; $("#fReqCount").hidden = !waitingN;
     // friends: online first, then by name; tap a card to open it
     const fl = $("#fList"); fl.replaceChildren();
     const n = data.friends.filter(isOn).length;
     $("#fCount").textContent = data.friends.length ? `${n} of ${data.friends.length} online` : "";
-    if (!data.friends.length) fl.innerHTML = `<li class="empty">No friends yet. Share your code, or add theirs above.</li>`;
+    if (!data.friends.length) fl.innerHTML = `<li class="empty">No friends yet. Tap <b>Add friend</b> above to add someone by their code, or find people playing now.</li>`;
+    $("#fEdit").textContent = editing ? "Done" : "Edit";
+    $("#fEdit").hidden = !data.friends.length && !editing;
     const sorted = [...data.friends].sort((a, b) => (isOn(b) - isOn(a)) || (!!b.playing - !!a.playing) || a.name.localeCompare(b.name));
     for (const f of sorted) {
       const on = isOn(f), open = openCards.has(f.code);
@@ -542,31 +692,43 @@ export function initFriends(D) {
       const games = (f.progress || []).slice().sort((a, b) => b.now - a.now);
       const peek = games[0]?.party?.length ? games[0].party : f.team || [];
       if (peek.length && !open) { const pk = el("span", "fpeek"); for (const mon of peek.slice(0, 6)) pk.append(monIcon(mon)); head.append(pk); }
-      head.append(el("span", "fchev", "›"));
-      head.onclick = () => { open ? openCards.delete(f.code) : openCards.add(f.code); render(); };
+      if (editing) {
+        const rm = el("span", "fremovebtn", "Remove");
+        head.append(rm);
+        head.onclick = () => removeFriend(f);
+      } else {
+        head.append(el("span", "fchev", "›"));
+        head.onclick = () => { open ? openCards.delete(f.code) : openCards.add(f.code); render(); };
+      }
       li.append(head);
-      if (open) {
+      if (open && !editing) {
         const body = el("div", "fbody");
         if (games.length) for (const g of games) body.append(gameBlock(g));
         else if (f.team?.length) body.append(gameBlock({ game: f.region || "Team", hours: 0, minutes: 0, party: f.team, fan: true, name: "" }));
         else if (on && f.progress === null) body.append(el("p", "fnote", `${f.name} keeps their games private.`));
         else if (!on) body.append(el("p", "fnote", f.seen ? `You'll see ${f.name}'s games when they're online.` : `Code ${f.code}. They'll show up once you both have Pocket Link open.`));
         else body.append(el("p", "fnote", `${f.name} has no saves yet.`));
-        const row = el("div", "fbtns");
         const mk = (label, fn, cls = "") => { const b = el("button", "wm-opt fsm " + cls, label); b.onclick = fn; return b; };
+        // Unbound: trades and gifts through the saves
+        if (games.some((g) => g.fan && /Unbound/.test(g.game))) {
+          const row = el("div", "fbtns"); row.append(el("span", "fbtnlabel", "Unbound"));
+          const t = mk("Trade", () => sendBall(f, "trade"), "primary"), g = mk("Send a gift", () => sendBall(f, "gift"), "primary");
+          t.disabled = g.disabled = !on;
+          row.append(t, g); body.append(row);
+        }
+        if (games.some((g) => g.party?.some((m) => m.st))) { const row = el("div", "fbtns"); row.append(mk("Compare teams", () => compareWith(f))); body.append(row); }
+        // the original games: a real link cable in the Cable Club
+        const row = el("div", "fbtns"); row.append(el("span", "fbtnlabel", "Cable Club"));
         const tr = mk("Trade", () => invite(f.code, "trade"), "primary"), bt = mk("Battle", () => invite(f.code, "battle"), "primary");
         tr.disabled = bt.disabled = !on;
         tr.title = bt.title = "Link cable trade or battle (FireRed, LeafGreen, Ruby, Sapphire, Emerald)";
-        const row2 = el("div", "fbtns");
-        if (games.some((g) => g.party?.some((m) => m.st))) row2.append(mk("Compare teams", () => compareWith(f)));
-        if (games.some((g) => g.fan && /Unbound/.test(g.game))) { const u = mk("Unbound trade", () => ubOffer(f), "primary"); u.disabled = !on; row2.append(u); }
-        if (row2.children.length) body.append(row2);
-        row.append(tr, bt, mk("Remove", () => popup({ title: "Remove friend", text: `Remove ${f.name} from your friends?`, options: [["Remove", () => { data.friends = data.friends.filter((x) => x.code !== f.code); openCards.delete(f.code); try { conns.get(f.code)?.close(); } catch {} conns.delete(f.code); save(); render(); }, "primary"], ["Keep", () => {}]] }), "fremove"));
+        row.append(tr, bt);
         body.append(row);
         li.append(body);
       }
       fl.append(li);
     }
+    renderPeople();
     // what friends see of you
     if ($("#fMe").open) {
       const mine = $("#fMine"); mine.replaceChildren();
@@ -579,13 +741,97 @@ export function initFriends(D) {
     D.badge(requests.size ? `${requests.size} request${requests.size > 1 ? "s" : ""}` : n ? `${n} online` : "");
   }
   $("#fMe").addEventListener("toggle", () => render());
+  // tabs: Friends · Requests · Add friend
+  function tab(name) {
+    for (const b of document.querySelectorAll("#friends [data-ftab]")) b.classList.toggle("on", b.dataset.ftab === name);
+    for (const p of document.querySelectorAll("#friends [data-panel]")) p.hidden = p.dataset.panel !== name;
+    if (name !== "friends" && editing) { editing = false; }
+    if (name === "add") lobbyPoll();
+    render();
+  }
+  for (const b of document.querySelectorAll("#friends [data-ftab]")) b.onclick = () => tab(b.dataset.ftab);
+  $("#fEdit").onclick = () => { editing = !editing; render(); };
+  function removeFriend(f, quiet) {
+    const go = () => { data.friends = data.friends.filter((x) => x.code !== f.code); openCards.delete(f.code); try { conns.get(f.code)?.close(); } catch {} conns.delete(f.code); save(); render(); };
+    if (quiet) return go();
+    popup({ title: "Remove friend", text: `Remove ${f.name} from your friends?`, options: [["Remove", go, "primary"], ["Keep", () => {}]] });
+  }
 
-  function addByCode(raw) {
+  // ---------- people you may know ----------
+  // Everyone who turns on "Show me to other players" posts a small note to a shared board on the relay
+  // every few minutes while Pocket Link is open: name, friend code, and what they're playing. Anyone can
+  // read the board, so only what's on that note is shown, and only if you turned it on.
+  const LOBBY = "plpeople1", LOBBY_FRESH = 12 * 60000;
+  const people = new Map(); // code -> { name, playing, at, bye }
+  function renderPeople() {
+    const ul = $("#fPeople"); if (!ul) return;
+    ul.replaceChildren();
+    $("#fDiscover").hidden = !!data.discoverable;
+    const list = [...people.entries()]
+      .filter(([code, p]) => code !== data.me.code && !friend(code) && !requests.has(code) && !data.hidden[code] && !p.bye && Date.now() - p.at < LOBBY_FRESH)
+      .sort((a, b) => (!!b[1].playing - !!a[1].playing) || b[1].at - a[1].at).slice(0, 25);
+    $("#fPeopleCount").textContent = list.length ? `${list.length} online` : "";
+    if (!list.length) { ul.append(el("li", "empty", lobbyLoaded ? "Nobody else is showing right now. Check back later." : "Looking…")); return; }
+    for (const [code, p] of list) {
+      const li = el("li", "fperson");
+      li.append(el("span", "fdot " + (p.playing ? "on play" : "on")));
+      const nm = el("span", "fmn"); nm.append(el("b", "", p.name), el("small", "", p.playing ? "Playing " + p.playing : "Online")); li.append(nm);
+      const add = el("button", "wm-opt fsm primary", "Add"); add.onclick = () => { addByCode(code, p.name); };
+      const hide = el("button", "fhide", "✕"); hide.title = "Hide"; hide.setAttribute("aria-label", "Hide " + p.name);
+      hide.onclick = () => { data.hidden[code] = Date.now(); save(); renderPeople(); };
+      li.append(add, hide); ul.append(li);
+    }
+  }
+  let lobbyLoaded = false, lobbySince = 0, lobbyBusy = false;
+  async function lobbyPoll() {
+    if (!RELAY || lobbyBusy || document.hidden) return;
+    lobbyBusy = true;
+    try {
+      const r = await fetch(`${RELAY}/${LOBBY}/json?poll=1&since=${lobbySince ? lobbySince - 5 : "15m"}`, { cache: "no-store" });
+      if (!r.ok) return;
+      for (const line of (await r.text()).split("\n")) {
+        let ev; try { ev = JSON.parse(line); } catch { continue; }
+        if (ev?.event !== "message") continue;
+        lobbySince = Math.max(lobbySince, ev.time | 0);
+        let m; try { m = JSON.parse(ev.message); } catch { continue; }
+        const code = clean(m?.from);
+        if (m?.t !== "here" || code.length !== 8) continue;
+        const at = (ev.time | 0) * 1000, old = people.get(code);
+        if (old && old.at > at) continue;
+        people.set(code, { name: String(m.name || "Trainer").replace(/[\u0000-\u001f]/g, "").slice(0, 16) || "Trainer", playing: m.playing ? String(m.playing).slice(0, 40) : "", at, bye: !!m.bye });
+      }
+      lobbyLoaded = true;
+      if ($("#friends")?.classList.contains("active")) renderPeople();
+    } catch (e) { console.warn("people", e); } finally { lobbyBusy = false; }
+  }
+  // my note on the board: when the app opens, when what I play changes, and every 5 minutes
+  let lobbyLast = "", lobbyAt = 0, lobbyGone = true;
+  function lobbyHere(force) {
+    if (!RELAY || !data.discoverable) return;
+    const pl = data.activity ? D.activity?.() : null, k = me().name + "|" + (pl?.title || "");
+    if (!force && k === lobbyLast && Date.now() - lobbyAt < 5 * 60000 && !lobbyGone) return;
+    if (!force && k !== lobbyLast && Date.now() - lobbyAt < 10000 && !lobbyGone) return;
+    lobbyLast = k; lobbyAt = Date.now(); lobbyGone = false;
+    fetch(`${RELAY}/${LOBBY}`, { method: "POST", body: JSON.stringify({ t: "here", from: data.me.code, name: me().name, playing: pl?.title || "", v: 1 }) }).catch(() => {});
+  }
+  function lobbyBye() {
+    if (!RELAY || lobbyGone || !data.discoverable && !lobbyAt) return;
+    lobbyGone = true;
+    fetch(`${RELAY}/${LOBBY}`, { method: "POST", keepalive: true, body: JSON.stringify({ t: "here", from: data.me.code, name: me().name, bye: true, v: 1 }) }).catch(() => {});
+  }
+  const setDiscoverable = (on) => {
+    data.discoverable = on; save();
+    $("#fDiscoverable").checked = on;
+    if (on) { lobbyHere(true); toast("Other players can now see you in People you may know", 3000); } else lobbyBye();
+    renderPeople();
+  };
+
+  function addByCode(raw, knownName) {
     const code = clean(raw);
     if (code.length !== 8) return toast("A friend code has 8 letters and numbers");
     if (code === data.me.code) return toast("That's your own code");
     if (friend(code)) return toast("Already your friend");
-    data.friends.push({ code, name: code, added: Date.now() });
+    data.friends.push({ code, name: knownName || code, added: Date.now() });
     requests.delete(code);
     save(); render();
     start().then(() => dial(code));
@@ -596,11 +842,20 @@ export function initFriends(D) {
     toast("Friend request sent. They'll see it next time they open Pocket Link.", 4000);
   }
 
+  $("#fGiftBtn").onclick = () => {
+    const code = clean($("#fGiftCode").value);
+    if (code.length !== 8) return toast("A friend code has 8 letters and numbers");
+    if (code === data.me.code) return toast("That's your own code");
+    sendBall(friend(code) || who(code, code), "gift");
+  };
   $("#fAddBtn").onclick = () => { addByCode($("#fAddCode").value); $("#fAddCode").value = ""; };
   $("#fAddCode").onkeydown = (e) => { if (e.key === "Enter") $("#fAddBtn").click(); };
   $("#fTogether").checked = data.together !== false;
   $("#fTogether").onchange = () => { data.together = $("#fTogether").checked; save(); };
   $("#fActivity").checked = !!data.activity;
+  $("#fDiscoverable").checked = !!data.discoverable;
+  $("#fDiscoverable").onchange = () => setDiscoverable($("#fDiscoverable").checked);
+  $("#fDiscoverOn").onclick = () => setDiscoverable(true);
   $("#fActivity").onchange = () => { data.activity = $("#fActivity").checked; save(); broadcast(hello()); };
   $("#fShare").onchange = () => { data.share = $("#fShare").checked; save(); broadcast(hello()); render(); };
   $("#fRename").onclick = () => {
@@ -623,7 +878,7 @@ export function initFriends(D) {
     history.replaceState(null, "", location.pathname);
     setTimeout(() => { open(); if (clean(q) !== data.me.code && !friend(clean(q))) popup({ title: "Add friend?", text: `Add ${clean(q)} as a friend?`, options: [["Add friend", () => addByCode(q), "primary"], ["Not now", () => {}]] }); }, 300);
   }
-  function open() { show("friends"); render(); start(); }
+  function open(which) { show("friends"); tab(which || (requests.size || data.balls.length ? "requests" : "friends")); start(); lobbyPoll(); }
   // stay reachable whenever the app is open, so someone who adds your code can reach you
   // (even before you have any friends)
   start();
@@ -643,9 +898,11 @@ export function initFriends(D) {
     if (k !== lastSent) { lastSent = k; broadcast(h); }
     if ($("#friends")?.classList.contains("active")) render(); // keeps "12 min" fresh
   }, 10000);
+  addEventListener("pagehide", () => { lobbyBye(); });
   addEventListener("pagehide", () => { for (const c of conns.values()) { try { c.send({ t: "bye" }); } catch {} } relayBye(); });
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden) { relayBye(); return; }
+    if (document.hidden) { relayBye(); lobbyBye(); return; }
+    lobbyHere(true);
     relayStatus(true); relayPoll();
     if (fpeer) { if (fpeer.disconnected) try { fpeer.reconnect(); } catch {} poll(); }
   });
@@ -753,10 +1010,16 @@ export function initFriends(D) {
       return true;
     }
     if (m.t === "acc") { if (f) { if (name) f.name = name; f.ackd = true; return true; } return false; }
-    if (!f) return false;
+    if (!f) {
+      // a one-off gift from someone who isn't a friend, or the answer to one you sent to a code
+      const isGift = m.t === "ut" && m.s === "offer" && m.kind === "gift";
+      const answer = m.t === "ut" && data.sent[String(m.id || "").slice(0, 12)]?.code === code;
+      if ((isGift || answer) && Date.now() - at < GIFT_TTL) onUbTrade(who(code, m.name || data.sent[String(m.id || "").slice(0, 12)]?.name), m);
+      return false;
+    }
     // invites and their answers are only good for a couple of minutes
     if ((m.t === "invite" || m.t === "reply" || m.t === "cancel") && Date.now() - at > 120000) return false;
-    if (m.t === "ut" && Date.now() - at > 600000) return false; // trade messages are good for 10 minutes
+    if (m.t === "ut" && Date.now() - at > (m.kind === "gift" || m.s === "got" ? GIFT_TTL : TRADE_TTL)) return false; // trades last 30 minutes, gifts 12 hours
     if (["invite", "reply", "cancel", "show", "ut"].includes(m.t)) onData(code, null, m);
     return false;
   }
@@ -776,8 +1039,10 @@ export function initFriends(D) {
     f.ackd = true;
     return true;
   }
-  // a request still waiting from last time: ask again once when the app opens
-  if (requests.size) setTimeout(() => { const [code, r] = [...requests][0] || []; if (code && requests.has(code) && $("#fPop").hidden) friendRequestPopup(code, r.name); }, 2500);
+  // a Poké Ball or request still waiting from last time: ask again once when the app opens
+  tidyBalls();
+  if (data.balls.length) setTimeout(() => { tidyBalls(); const b = data.balls[0]; if (b && $("#fPop").hidden) ballPopup(b); }, 2500);
+  else if (requests.size) setTimeout(() => { const [code, r] = [...requests][0] || []; if (code && requests.has(code) && $("#fPop").hidden) friendRequestPopup(code, r.name); }, 2500);
   if (RELAY) {
     setTimeout(() => {
       relayStatus(true); relayPoll();
@@ -787,6 +1052,11 @@ export function initFriends(D) {
       if (any) save();
     }, 1200);
     setInterval(relayPoll, 10000);
+    setTimeout(() => lobbyHere(true), 1500);
+    // the board: read it while the Friends tab is open (and once at the start)
+    setTimeout(lobbyPoll, 2000);
+    setInterval(() => { if (!document.hidden) lobbyHere(); }, 10000);
+    setInterval(() => { if ($("#friends")?.classList.contains("active")) lobbyPoll(); }, 15000);
   }
 
   // play together (together.js): position updates go to every online friend, only while you allow it
@@ -794,5 +1064,5 @@ export function initFriends(D) {
     broadcast(m) { if (data.together !== false) broadcast(m); },
     send(code, m) { if (data.together !== false && friend(code)) send(code, m); },
   };
-  return { open, render, net, invite, popup, start, refresh: () => { broadcast(hello()); render(); }, get code() { return data.me.code; } };
+  return { open: () => open(), render, net, invite, popup, start, refresh: () => { broadcast(hello()); render(); }, get code() { return data.me.code; } };
 }

@@ -683,3 +683,50 @@ button.fpmon:active{background:#eeeef4}
 .movecode{font:400 34px/1.1 var(--crtfont);letter-spacing:.12em;color:#c83818;text-align:center;padding:6px 0;user-select:all;-webkit-user-select:all}
 .movein{margin-top:6px}
 .movein input{font:400 24px/1 var(--crtfont);letter-spacing:.1em}
+/* friends: people you may know */
+.flist li.fperson{gap:8px}
+.fhide{flex:none;border:0;background:none;color:#a0a0a8;font:400 18px/1 system-ui,sans-serif;padding:4px 6px;cursor:pointer}
+.fdiscover{margin-top:6px;padding:6px 8px;border:2px dashed #d0d0d8;border-radius:6px}
+.fdiscover[hidden]{display:none}
+/* friends: tabs */
+.ftabs{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin:0 0 12px;padding:4px;background:#283028;border-radius:10px;box-shadow:0 3px 0 var(--ink)}
+.ftabs button{position:relative;border:0;border-radius:7px;padding:9px 4px;background:transparent;color:#d8d8e0;font:400 19px/1 var(--crtfont);letter-spacing:.04em;text-transform:uppercase;cursor:pointer}
+.ftabs button.on{background:#f8f8f8;color:#283028}
+.ftabs em{position:absolute;top:2px;right:4px;min-width:18px;padding:2px 4px;border-radius:9px;background:#f05030;color:#fff;font:400 14px/1 var(--crtfont);font-style:normal}
+.fpanel[hidden]{display:none}
+.fboxhead{display:flex;align-items:center;justify-content:space-between}
+.fedit{border:2px solid #283028;border-radius:6px;background:#fff;padding:4px 10px;font:400 17px/1 var(--crtfont);text-transform:uppercase;cursor:pointer}
+.fedit[hidden]{display:none}
+.fremovebtn{flex:none;padding:5px 10px;border-radius:6px;background:#f05030;color:#fff;font:400 16px/1 var(--crtfont);text-transform:uppercase}
+.fbtnlabel{align-self:center;min-width:82px;font:400 15px/1 var(--crtfont);color:#888;text-transform:uppercase}
+.fview .fbody .fbtns{display:flex;flex-wrap:wrap;align-items:center;gap:0 4px}
+/* Poké Balls */
+.pball{position:relative;width:96px;height:96px;margin:8px auto 2px;display:block;border:4px solid #283028;border-radius:50%;padding:0;background:#f8f8f8;cursor:pointer;overflow:visible;animation:pwobble 1.6s ease-in-out infinite}
+.pball .top{position:absolute;left:-4px;right:-4px;top:-4px;height:50%;border:4px solid #283028;border-bottom:0;border-radius:52px 52px 0 0;background:#f05030;transform-origin:10% 100%;transition:transform .5s cubic-bezier(.3,1.4,.5,1)}
+.pball .mid{position:absolute;left:-4px;right:-4px;top:calc(50% - 5px);height:10px;background:#283028}
+.pball .bot{position:absolute;left:50%;top:50%;width:26px;height:26px;margin:-13px 0 0 -13px;border:4px solid #283028;border-radius:50%;background:#fff;z-index:2}
+.pball.open{animation:none}
+.pball.open .top{transform:translate(-8px,-20px) rotate(-24deg)}
+.pball.open .bot{background:#ffe680;box-shadow:0 0 22px 10px rgba(255,230,128,.85)}
+@keyframes pwobble{0%,60%,100%{transform:rotate(0)}68%{transform:rotate(-14deg)}76%{transform:rotate(12deg)}84%{transform:rotate(-8deg)}92%{transform:rotate(4deg)}}
+.pball.mini{width:34px;height:34px;margin:0;border-width:3px;flex:none;animation-duration:2.4s}
+.pball.mini .top{left:-3px;right:-3px;top:-3px;border-width:3px;border-radius:20px 20px 0 0}
+.pball.mini .mid{left:-3px;right:-3px;height:4px;top:calc(50% - 2px)}
+.pball.mini .bot{width:10px;height:10px;margin:-5px 0 0 -5px;border-width:2px}
+.pball-wrap{display:grid;justify-items:center;gap:4px;padding-top:22px}
+.ptap{margin:0}
+.pball.open + .ptap{visibility:hidden}
+.preveal{display:grid;justify-items:center;gap:3px;text-align:center;animation:wmcard .35s ease-out}
+.preveal[hidden]{display:none}
+.pname{font:400 30px/1.05 var(--crtfont);color:#283028;letter-spacing:.03em}
+.pname.shiny{color:#b07800}
+.pbits{font:400 16px/1.15 var(--crtfont);color:#585858}
+.preveal-btns{justify-content:center}
+.preveal-btns[hidden]{display:none}
+.fballrow{gap:10px}
+/* picking from Team or PC */
+.fpicktabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-top:6px}
+.fpicktabs button{border:2px solid #283028;border-radius:6px;background:#fff;padding:6px;font:400 18px/1 var(--crtfont);text-transform:uppercase;cursor:pointer}
+.fpicktabs button.on{background:#283028;color:#fff}
+.fpick{max-height:46dvh;overflow:auto}
+.fboxname{grid-column:1/-1;margin-top:4px;font:400 16px/1 var(--crtfont);color:#888;text-transform:uppercase}

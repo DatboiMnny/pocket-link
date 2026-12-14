@@ -30,6 +30,7 @@ START opens a pixel-art world map with every region as an island: Kanto (with th
 
 ## Friends
 The Friends button on the home screen opens a trainer card with your name (read from your save) and an 8-character friend code. Each friend is one line (online dot, what they're playing, a peek at their party). Tap it to see their games, badges, Pokédex, play time and party, plus Trade and Battle. "Send my code" shares a link that adds you when opened.
+- The Friends tab has three tabs: **Friends** (your list; **Edit** shows Remove), **Requests** (Poké Balls, friend requests, and what you sent that's still waiting, with Cancel) and **Add friend** (by code, a gift to any code, and People you may know).
 - Add friends by code. They get a request and add you back. Friends show as online while they have Pocket Link open. The app listens for requests whenever it's open, even before you have any friends, and a request waits in Friends until you answer it.
 - Friends see what you're playing (or that you're on the home screen) and your progress in each Game Boy Advance Pokémon game you have a save for. For FireRed, LeafGreen, Ruby, Sapphire and Emerald that's badges, Pokédex caught, play time, Champion, and whether mixed regions is on. For Pokémon Unbound it's your name and play time (and your party). Switch it off under Privacy. Offline friends show when they were last seen.
 - Friends see your party in each game, unless you switch that off under Privacy. In the game you're playing it's your party right now, read from the game's memory. In your other games it's the party in your save. That covers normal games, mixed regions and Pokémon Unbound (whose Pokémon names come from the Unbound game file itself). Under "What friends see", tap a Pokémon to show it to every online friend as a pop-up. They can ask to trade for it.
@@ -60,13 +61,19 @@ The **Play Pokémon Unbound** button on the home screen sets up the fan-made Fir
 - Unbound uses the cartridge clock for day and night and daily events. FireRed carts have none and Unbound keeps FireRed's game code, so while Unbound loads, the app tells mGBA to add a clock (`[override.BPRE] hardware=1` in mGBA's config), and removes that for other games.
 - To update Unbound, remove "Pokémon Unbound" in Games, saves & settings (the save stays) and build it again with the new patch.
 
-### Unbound trades and team comparison
-- **Unbound trade** (on a friend's card, when you both have Pokémon Unbound): Unbound has no link cable trading, so Pocket Link swaps the two Pokémon in your saves.
-  1. You offer one of your party, and your friend picks one of theirs.
-  2. You say yes.
-  3. Your save gets theirs, then theirs gets yours.
-- Both of you need to save in Unbound and quit to the home screen first, because a running game would overwrite the trade. Each phone keeps a backup of its save from before the trade (the last five). If the other side fails, yours is put back. The Pokémon you get is in your party next time you load Unbound.
-- Unbound marks its save sections with its own signature (0x01121999) and uses the whole 4,080 bytes of each sector, and Pocket Link handles both. The save writer finds each section's checksum length from the save itself and won't touch a save it doesn't recognise. This was checked on the real game: a traded save loads with "Continue" and the Pokémon is in the party.
+### Unbound trades, gifts and team comparison
+Unbound has no link cable trading, so Pocket Link moves Pokémon between the two saves itself.
+- **Poké Balls:** a trade or gift arrives as a Poké Ball (a pop-up, and under Friends → Requests). Tap it, it wobbles open, and there's the Pokémon: name, level, types, and stats if it came from a team.
+- **Trade** (on a friend's card):
+  1. You pick a Pokémon from your **Team or PC** (boxes 1-13).
+  2. Your friend opens your ball and picks one of theirs to send back.
+  3. You open theirs and say yes. Both saves change.
+- **Send a gift:** from a friend's card, or **to any friend code** under Add friend, friend or not.
+  - They get a pop-up next time they open Pocket Link (within 12 hours): "You received a Pokémon for Unbound!" They open the ball and it goes to their PC. Then they load Unbound and check their PC.
+  - It leaves your save only once they've taken it. If you're playing at that moment, it leaves when you quit.
+- **Where it lands:** the same team spot for a team-for-team trade, the same PC spot if you gave from the PC, otherwise the first free spot in PC boxes 1-13.
+- **Rules:** you can't give away the last team Pokémon that can battle. Both people need to save in Unbound and quit to the home screen first. Each phone keeps a backup from before each trade (the last five), and if the other side fails, yours is put back. Trades wait 30 minutes, gifts 12 hours.
+- **What was checked on the real game:** Unbound marks its save sections with its own signature (0x01121999). It fills the whole 4,080 bytes of each sector, including the PC. PC boxes 1-13 hold the usual 80-byte Pokémon in the usual order. Box 1 slot 1 and box 13 slot 30 were both checked, and boxes 14-25 live elsewhere. Saves changed by Pocket Link load with "Continue", with the Pokémon in the team or PC. A PC Pokémon's level is worked out from its experience and growth rate.
 - **Compare teams** plays out every one-on-one matchup between your party and your friend's, in any GBA Pokémon game, including Unbound against Unbound. It uses each Pokémon's real stats from the save, its types and its moves' power and type, read from each game file, with the modern type chart (Fairy included). It shows who'd win more often and how each Pokémon does. It's an estimate: no abilities, held items, status moves or switching.
 
 ## Your progress

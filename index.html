@@ -11,7 +11,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="style.css?v=2026.12.14-3">
+<link rel="stylesheet" href="style.css?v=2026.12.14-5">
 <!-- GitHub Pages can't send the headers the emulator's threads need; this service worker adds them. -->
 <script src="coi-serviceworker.js"></script>
 </head>
@@ -107,11 +107,33 @@
       <div class="tc-name"><span>NAME</span><b id="fName">TRAINER</b><button class="tc-edit" id="fRename" aria-label="Change name">✎</button></div>
       <div class="tc-code"><span>CODE</span><b id="fCode">---- ----</b><button class="tc-share" id="fCopy">Share</button></div>
     </div>
-    <div class="fadd"><input id="fAddCode" maxlength="9" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="FRIEND'S CODE" aria-label="Friend's code"><button class="wm-opt primary" id="fAddBtn">Add</button></div>
-    <div class="fbox" id="fRequestsBox" hidden><b class="wm-h">Friend requests</b><ul class="flist" id="fRequests"></ul></div>
-    <div class="fbox flistbox"><b class="wm-h">Friends <small id="fCount"></small></b><ul class="flist" id="fList"></ul></div>
-    <details class="fbox fmore" id="fMe"><summary class="wm-h">What friends see</summary><p class="fnote">Tap a Pokémon to show it to your online friends.</p><div id="fMine"></div></details>
+    <div class="ftabs" role="tablist">
+      <button role="tab" data-ftab="friends" class="on">Friends</button>
+      <button role="tab" data-ftab="requests">Requests<em id="fReqCount" hidden></em></button>
+      <button role="tab" data-ftab="add">Add friend</button>
+    </div>
+    <div class="fpanel" data-panel="friends">
+      <div class="fbox flistbox"><div class="fboxhead"><b class="wm-h">Friends <small id="fCount"></small></b><button class="fedit" id="fEdit">Edit</button></div><ul class="flist" id="fList"></ul></div>
+      <details class="fbox fmore" id="fMe"><summary class="wm-h">What friends see</summary><p class="fnote">Tap a Pokémon to show it to your online friends.</p><div id="fMine"></div></details>
+    </div>
+    <div class="fpanel" data-panel="requests" hidden>
+      <div class="fbox"><b class="wm-h">Poké Balls</b><p class="fnote">Trades and gifts from friends (Pokémon Unbound). Tap one to open it.</p><ul class="flist" id="fBalls"></ul></div>
+      <div class="fbox" id="fRequestsBox"><b class="wm-h">Friend requests</b><ul class="flist" id="fRequests"></ul></div>
+      <div class="fbox"><b class="wm-h">Sent</b><p class="fnote">Requests and Poké Balls you sent that are still waiting.</p><ul class="flist" id="fSent"></ul></div>
+    </div>
+    <div class="fpanel" data-panel="add" hidden>
+      <div class="fbox"><b class="wm-h">Add a friend</b><p class="fnote">Type their 8-letter friend code. They get a request next time they open Pocket Link.</p>
+        <div class="fadd"><input id="fAddCode" maxlength="9" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="FRIEND'S CODE" aria-label="Friend's code"><button class="wm-opt primary" id="fAddBtn">Add</button></div>
+        <p class="fnote">Or send them your code with <b>Share</b> on your trainer card.</p></div>
+      <div class="fbox"><b class="wm-h">Send a Pokémon (Unbound)</b><p class="fnote">A one-off gift to anyone's friend code, friend or not. They get it when they open Pocket Link (within 12 hours), and it goes to their PC. It leaves your save once they take it.</p>
+        <div class="fadd"><input id="fGiftCode" maxlength="9" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="THEIR CODE" aria-label="Their friend code"><button class="wm-opt primary" id="fGiftBtn">Pick</button></div></div>
+      <div class="fbox flistbox" id="fPeopleBox"><b class="wm-h">People you may know <small id="fPeopleCount"></small></b>
+        <p class="fnote">Pocket Link players online now who chose to show themselves. Tap Add to send a friend request.</p>
+        <div class="fdiscover" id="fDiscover"><p class="fnote">You're not showing here yourself. Turn it on and other players see your name, friend code and what you're playing.</p><button class="wm-opt fsm primary" id="fDiscoverOn">Show me to other players</button></div>
+        <ul class="flist" id="fPeople"></ul></div>
+    </div>
     <details class="fbox fmore"><summary class="wm-h">Privacy</summary>
+      <label class="fsw ftog"><input type="checkbox" id="fDiscoverable"> Show me in People you may know (my name, friend code and what I'm playing, to any Pocket Link player)</label>
       <label class="fsw ftog"><input type="checkbox" id="fActivity" checked> What I'm playing and my progress (badges, Pokédex, play time)</label>
       <label class="fsw ftog"><input type="checkbox" id="fShare" checked> My party</label>
       <label class="fsw ftog"><input type="checkbox" id="fTogether" checked> Play together: friends in the same game see me walking around (FireRed/LeafGreen, Ruby/Sapphire, Emerald)</label>
@@ -369,6 +391,6 @@
 <div id="fWait" class="fpop" hidden role="dialog" aria-live="polite"><div class="wmcard"><b class="wm-h">Link cable</b><p class="wm-say"></p><div class="wm-btns"><button class="wm-opt" id="fWaitCancel">Cancel</button></div></div></div>
 <div id="toast" class="toast" hidden></div>
 </div>
-<script type="module" src="app.js?v=2026.12.14-3"></script>
+<script type="module" src="app.js?v=2026.12.14-5"></script>
 </body>
 </html>
