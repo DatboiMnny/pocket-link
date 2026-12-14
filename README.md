@@ -135,6 +135,23 @@ Arrows = D-pad, X = A, Z = B, A/S = L/R, Enter = Start, Backspace = Select. In t
 ## Look
 Play screen: a classic grey handheld (framed screen with power light, recessed D-pad, tilted A/B, slanted Select/Start, speaker grille). Home screen: retro-futuristic, 70s space-age console hardware (cream plastic panels, chunky keycaps, amber CRT readouts), Space Grotesk / Space Mono / VT323 fonts (SIL OFL, `vendor/fonts/`). A one-time welcome pop-up explains the app (reopen with the ? button), and the home screen lists the supported games and recognises each added file from its cartridge header.
 
+## Desktop and iPhone apps
+The site itself needs no build: GitHub Pages serves the files as they are. For the apps there's a Vite build (`vite.config.js`). It bundles the app's code into `dist/` and copies the emulators (`vendor/`), the DS page and the data the app loads at run time.
+- `npm install`, then:
+  - `npm run dev`: a local dev server.
+  - `npm run build`: builds `dist/`.
+  - `npm run preview`: serves the build.
+- **The headers:** the emulator runs on threads (SharedArrayBuffer), which browsers only allow on a cross-origin isolated page. So the dev server, the preview, the desktop app and the iPhone app all send `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`. On GitHub Pages, `coi-serviceworker.js` does it instead.
+- **Desktop (Electron, `electron/main.cjs`):**
+  - `npm run electron:dev` runs it.
+  - `npm run electron:build` makes installers in `release/`: a Mac .dmg, a Windows installer or a Linux AppImage. Build each on its own system.
+  - The app shows `dist/` from an `app://` address with the isolation headers. Links to other sites open in the normal browser.
+- **iPhone (Capacitor, `ios/`):**
+  - Needs a Mac with Xcode, Node 24 or later, and iOS 15.2 or later on the phone.
+  - `npm run ios:sync` builds and copies the site into the Xcode project, then `npm run ios:open` opens it in Xcode. Set your team under Signing & Capabilities and run it on your iPhone.
+  - Capacitor serves the app from `capacitor://localhost` and has no setting for the isolation headers. So `AppDelegate.swift` wraps its file server at launch and adds them to every response, which lets the emulator use threads.
+  - The app icon is in `Assets.xcassets`.
+
 ## Third-party code (in `vendor/`)
 - mGBA wasm build: MPL-2.0 (`vendor/mgba/LICENSE`)
 - EmulatorJS 4.2.3: GPL-3.0, with the DeSmuME 2015 libretro core: GPL-2.0 (`vendor/emulatorjs/`, see its README for sources)

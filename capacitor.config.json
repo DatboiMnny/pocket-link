@@ -1,0 +1,11 @@
+{
+  "appId": "app.pocketlink",
+  "appName": "Pocket Link",
+  "webDir": "dist",
+  "ios": {
+    "contentInset": "never",
+    "backgroundColor": "#e8dfcc",
+    "allowsLinkPreview": false,
+    "scrollEnabled": false
+  }
+}

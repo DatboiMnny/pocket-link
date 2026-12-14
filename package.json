@@ -1,0 +1,55 @@
+{
+  "name": "pocket-link",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Pocket Link: GBA and DS Pokémon with friends, link cable and more",
+  "type": "module",
+  "main": "electron/main.cjs",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "electron:dev": "vite build && electron .",
+    "electron:build": "vite build && electron-builder",
+    "ios:sync": "vite build && cap sync ios",
+    "ios:open": "cap open ios"
+  },
+  "build": {
+    "appId": "app.pocketlink",
+    "productName": "Pocket Link",
+    "files": [
+      "dist/**",
+      "electron/**"
+    ],
+    "directories": {
+      "output": "release"
+    },
+    "mac": {
+      "category": "public.app-category.games",
+      "target": [
+        "dmg"
+      ]
+    },
+    "win": {
+      "target": [
+        "nsis"
+      ]
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "category": "Game"
+    }
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.2.0",
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
+    "vite": "^6.4.6"
+  },
+  "dependencies": {
+    "@capacitor/core": "^9.2.0",
+    "@capacitor/ios": "^9.2.0"
+  }
+}

@@ -8,3 +8,8 @@
 *.srm
 *.ss[0-9]*
 node_modules/
+
+# builds
+dist/
+release/
+ios/App/CapApp-SPM/symlinks/
