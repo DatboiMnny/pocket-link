@@ -1,7 +1,7 @@
 // The world map, drawn as GBA-style pixel art: every region is an island on one sea.
 // Terrain is painted pixel by pixel into a small canvas and scaled up with crisp pixels.
 // The camera is a CSS transform, so zooming and panning run smoothly on the GPU.
-import { REGION_MAP } from "./world.js?v=2026.12.14-5";
+import { REGION_MAP } from "./world.js?v=2026.12.14-6";
 
 // art canvas: 1 pixel here = 1 "GBA pixel". World units (world.js) are scaled by A.
 const AW = 400, AH = 520, OX = 40, OY = 44, A = 0.32;
@@ -81,7 +81,7 @@ function spriteCanvas(rows, scale = 1) {
   sprite(c.getContext("2d"), rows, 0, 0); return c;
 }
 
-export function createWorldMap(frame, { onRegion, onTown, onBackground }) {
+export function createWorldMap(frame, { onRegion, onTown, onBackground, onSwipe }) {
   frame.innerHTML = "";
   const cam = document.createElement("div"); cam.className = "wm-cam";
   cam.style.width = AW + "px"; cam.style.height = AH + "px";
@@ -142,7 +142,7 @@ export function createWorldMap(frame, { onRegion, onTown, onBackground }) {
   }
   const img = new ImageData(AW, AH), D = img.data, nz = rng(42);
   const noise = new Float32Array(N); for (let p = 0; p < N; p++) noise[p] = nz();
-  function paint(lockedSet) {
+  function paint(lockedSet, focusI) {
     for (let p = 0; p < N; p++) {
       const x = p % AW, y = (p / AW) | 0;
       let c;
@@ -163,7 +163,10 @@ export function createWorldMap(frame, { onRegion, onTown, onBackground }) {
         if (roads[p] === 1) c = [248, 240, 192];
         else if (roads[p + AW] === 1 && reg[p]) c = [176, 152, 88];
       }
-      if (reg[p] && lockedSet.has(reg[p])) {
+      if (reg[p] && focusI && reg[p] !== focusI) {
+        // another region: faded into the sea haze, so the one you're looking at stands out
+        c = [c[0] * 0.35 + 120 * 0.65, c[1] * 0.35 + 150 * 0.65, c[2] * 0.35 + 200 * 0.65];
+      } else if (reg[p] && lockedSet.has(reg[p])) {
         const g = (c[0] * 0.3 + c[1] * 0.55 + c[2] * 0.15) * 0.75 + 50; c = [g, g, g + 6];
       } else if (!reg[p]) {
         // water around locked islands stays blue
@@ -175,6 +178,7 @@ export function createWorldMap(frame, { onRegion, onTown, onBackground }) {
     // trees and mountains, clear of towns and roads
     for (const r of regions) {
       const rr = rng(r.seed * 7 + 1), locked = lockedSet.has(r.i);
+      if (focusI && r.i !== focusI) continue; // no trees on faded regions
       if (locked) ctx.filter = "grayscale(1) brightness(1.05)";
       for (let i = 0, made = 0; i < 400 && made < 22; i++) {
         const u = rr() * 1.7 - 0.85, v = rr() * 1.7 - 0.85, [x, y] = toArt(r.cx + u * r.rx, r.cy + v * r.ry);
@@ -200,11 +204,11 @@ export function createWorldMap(frame, { onRegion, onTown, onBackground }) {
     const px = (x, y, c) => { if (x < 0 || y < 0 || x >= W || y >= H) return; const o = (y * W + x) * 4; d[o] = c[0]; d[o + 1] = c[1]; d[o + 2] = c[2]; d[o + 3] = 255; };
     const placed = [];
     const hit = (b) => placed.some((q) => b[0] < q[0] + q[2] + 4 && q[0] < b[0] + b[2] + 4 && b[1] < q[1] + q[3] + 1 && q[1] < b[1] + b[3] + 1);
-    for (const r of regions) {
-      const s = state[r.id] || {};
+    const shown = regions.filter((r) => !focus || r.id === focus);
+    for (const r of shown) {
       for (const t of r.towns) { const [x, y] = t.xy; placed.push([(x - 3) * LR, (y - 3) * LR, 7 * LR, 7 * LR]); }
     }
-    for (const r of regions) {
+    for (const r of shown) {
       const s = state[r.id] || {};
       for (const t of r.towns) {
         const name = shortName(t.name), w = textWidth(name) + 2, h = 9, [x, y] = t.xy.map((v) => v * LR);
@@ -223,6 +227,7 @@ export function createWorldMap(frame, { onRegion, onTown, onBackground }) {
     const ctx = townC.getContext("2d");
     ctx.clearRect(0, 0, AW, AH);
     for (const r of regions) {
+      if (focus && r.id !== focus) continue;
       const s = state[r.id] || {};
       for (const t of r.towns) {
         const [x, y] = t.xy, open = s.active?.has(t.id) && !s.locked, vis = s.visited?.has(t.id);
@@ -275,32 +280,44 @@ export function createWorldMap(frame, { onRegion, onTown, onBackground }) {
     return [x0 - 4, y0 - 6, x1 - x0 + 8, y1 - y0 + 12];
   }
   const WORLD_BOX = [OX - 6, OY - 4, AW - 2 * OX + 12, AH - OY - 30];
+  // one region fills the screen; moving to another glides the camera across the sea to it
   function zoomTo(id, ms) {
-    focus = id;
-    frame.classList.toggle("zoomed", !!id);
-    look(id ? regionBox(id) : WORLD_BOX, ms !== 0);
+    const was = focus;
+    focus = id || focus || regions[0].id;
+    frame.classList.add("zoomed");
+    if (was !== focus && painted) render();
+    look(regionBox(focus), ms !== 0);
   }
   new ResizeObserver(() => { if (frame.clientWidth) zoomTo(focus, 0); }).observe(frame);
 
-  // ---------- input: tap to pick, drag to look around ----------
+  // ---------- input: tap to pick, swipe sideways for the next region ----------
   let drag = null;
-  frame.addEventListener("pointerdown", (e) => { drag = { x: e.clientX, y: e.clientY, cx, cy, moved: false, id: e.pointerId }; });
+  frame.addEventListener("pointerdown", (e) => { drag = { x: e.clientX, y: e.clientY, cx, cy, moved: false, id: e.pointerId, t: performance.now() }; });
   frame.addEventListener("pointermove", (e) => {
     if (!drag || drag.id !== e.pointerId) return;
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
     if (!drag.moved && Math.hypot(dx, dy) < 8) return;
     if (!drag.moved) { drag.moved = true; frame.setPointerCapture(e.pointerId); frame.classList.add("dragging"); }
-    cx = drag.cx + dx; cy = drag.cy + dy; clamp(); apply(false);
+    // the map follows your finger a little, so it feels like flicking a page
+    cam.style.transition = "none";
+    cam.style.transform = `translate3d(${cx + dx * 0.45}px,${cy}px,0) scale(${k})`;
   });
   const end = (e) => {
     if (!drag || drag.id !== e.pointerId) return;
     const d = drag; drag = null; frame.classList.remove("dragging");
-    if (d.moved || e.type === "pointercancel") return;
+    if (d.moved) {
+      const dx = e.clientX - d.x, dy = e.clientY - d.y, fast = Math.abs(dx) / Math.max(1, performance.now() - d.t) > 0.35;
+      if (e.type !== "pointercancel" && Math.abs(dx) > Math.abs(dy) && (Math.abs(dx) > 60 || (fast && Math.abs(dx) > 25)) && onSwipe?.(dx < 0 ? 1 : -1)) return;
+      apply(true); // not a swipe: settle back
+      return;
+    }
+    if (e.type === "pointercancel") return;
     const rc = frame.getBoundingClientRect(), ax = (e.clientX - rc.left - cx) / k, ay = (e.clientY - rc.top - cy) / k;
     // nearest town within reach (bigger reach when zoomed out)
     const reach = Math.max(6, 16 / k);
     let best = null;
     for (const r of regions) for (const t of r.towns) {
+      if (focus && r.id !== focus) continue;
       const dd = Math.hypot(t.xy[0] - ax, t.xy[1] - ay);
       if (dd < reach && (!best || dd < best[2])) best = [r, t, dd];
     }
@@ -319,16 +336,20 @@ export function createWorldMap(frame, { onRegion, onTown, onBackground }) {
   frame.addEventListener("pointercancel", end);
 
   // ---------- state ----------
-  let lockKey = null;
+  let lockKey = null, lastState = {};
   function render(state) {
-    const locked = new Set(regions.filter((r) => state[r.id]?.locked).map((r) => r.i)), key = [...locked].join();
-    if (!painted || key !== lockKey) { paint(locked); painted = true; lockKey = key; }
+    lastState = state || lastState;
+    state = lastState;
+    const fi = regions.find((r) => r.id === focus)?.i || 0;
+    const locked = new Set(regions.filter((r) => state[r.id]?.locked).map((r) => r.i)), key = [...locked].join() + "|" + fi;
+    if (!painted || key !== lockKey) { paint(locked, fi); painted = true; lockKey = key; }
     drawTowns(state); drawLabels(state);
     for (const r of regions) {
       const s = state[r.id] || {}, p = plates[r.id];
+      p.hidden = !!focus && r.id !== focus;
       p.classList.toggle("locked", !!s.locked);
       p.querySelector("small").textContent = s.locked ? s.lockText || "Locked" : s.status || "";
-      const pin = pins[r.id], t = s.here && r.towns.find((q) => q.id === s.here);
+      const pin = pins[r.id], t = s.here && (!focus || r.id === focus) && r.towns.find((q) => q.id === s.here);
       pin.hidden = !t;
       if (t) { pin.style.left = t.xy[0] - 3 + "px"; pin.style.top = t.xy[1] - 11 + "px"; }
     }
@@ -344,5 +365,5 @@ export function createWorldMap(frame, { onRegion, onTown, onBackground }) {
     const [x, y] = tid ? r.towns.find((q) => q.id === tid).xy : [r.box[0] + r.box[2] / 2, r.box[1] + r.box[3] / 2];
     return [rc.left + cx + x * k, rc.top + cy + y * k];
   }
-  return { render, zoomTo, select, where, get focus() { return focus; } };
+  return { render, zoomTo, select, where, get focus() { return focus; }, regionIds: regions.map((r) => r.id) };
 }

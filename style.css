@@ -436,7 +436,7 @@ html.playing body{background:#bdbab2}
 @media (orientation:landscape) and (max-height:600px){
   .view.worldview{flex-direction:row;flex-wrap:wrap;max-width:none;gap:0 12px}
   .worldview .top{width:100%;padding:2px 2px 6px}
-  .wmframe{flex:1 1 60%;height:calc(100% - 52px)}
+  .wmcol{flex:1 1 60%;height:calc(100% - 52px)}
   .wmcard{flex:0 0 min(330px,38%);margin-top:0;overflow:auto;height:calc(100% - 52px)}
 }
 
@@ -730,3 +730,29 @@ button.fpmon:active{background:#eeeef4}
 .fpicktabs button.on{background:#283028;color:#fff}
 .fpick{max-height:46dvh;overflow:auto}
 .fboxname{grid-column:1/-1;margin-top:4px;font:400 16px/1 var(--crtfont);color:#888;text-transform:uppercase}
+
+/* the map: one region at a time, flick between them */
+.wmcol{flex:1;min-height:0;display:flex;flex-direction:column;gap:6px}
+.wmcol .wmframe{flex:1;min-height:0}
+.wmframe{touch-action:none}
+.wm-nav{display:flex;align-items:center;gap:6px}
+.wm-arrow{flex:none;width:44px;height:40px;border:3px solid #283028;border-radius:8px;background:#f8f8f8;color:#283028;font:400 30px/1 var(--crtfont);cursor:pointer;box-shadow:0 3px 0 var(--ink)}
+.wm-arrow:disabled{opacity:.3;box-shadow:none}
+.wm-arrow:active:not(:disabled){transform:translateY(3px);box-shadow:none}
+.wm-dots{flex:1;display:flex;justify-content:space-between;gap:2px;min-width:0}
+.wm-dot{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;gap:3px;padding:3px 0;border:0;background:none;cursor:pointer;color:#686868;font:400 13px/1 var(--crtfont);letter-spacing:.04em;text-transform:uppercase}
+.wm-dot i{width:12px;height:12px;border:2px solid #283028;border-radius:50%;background:#f8f8f8;transition:transform .2s}
+.wm-dot.on i{background:var(--rc);transform:scale(1.35)}
+.wm-dot.on{color:#283028}
+.wm-dot.locked i{background:#c0c0c8;border-style:dashed}
+.wm-dot span{overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.wm-plate[hidden]{display:none}
+.fpmon.picked{border-color:#f05030!important;background:#fff0e8!important}
+.movefrom{margin-top:6px}
+.tfpick{display:grid;grid-template-columns:1fr 1fr;gap:4px 8px;margin:8px 0;max-height:40dvh;overflow:auto}
+.linkbtn{border:0;background:none;padding:0;margin-left:4px;color:#c83818;text-decoration:underline;font:inherit;cursor:pointer}
+.qsov{position:fixed;inset:0;z-index:40;display:flex;align-items:flex-end;justify-content:center;padding:12px 12px max(16px,env(safe-area-inset-bottom));background:rgba(24,24,32,.45)}
+.qsov[hidden]{display:none}
+.qsov .wmcard{width:100%;max-width:520px}
+.qsbar{height:14px;margin:8px 0;border:2px solid #283028;border-radius:4px;background:#e0e0e8;overflow:hidden}
+.qsbar i{display:block;height:100%;width:0;background:#58b0f8;transition:width .3s}

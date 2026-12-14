@@ -5,7 +5,7 @@
 // from a 12-letter code. The encrypted file goes to the public relay (ntfy.sh) as an attachment, under
 // a topic name also made from the code. The other device types the code, finds the file, and unpacks it.
 // The relay only ever sees encrypted bytes, and deletes them after a few hours. Game files never move.
-import * as WORLD from "./world.js?v=2026.12.14-5";
+import * as WORLD from "./world.js?v=2026.12.14-6";
 
 const A32 = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // no 0/O, 1/I
 const STATES = "/data/states/", SKINS = "/data/skins/";
@@ -306,11 +306,55 @@ export function initProgress(D) {
     return true;
   }
 
+  // ---------- bring your team along: move a Pokémon between your GBA games ----------
+  let tfWhere = "party", tfPick = null;
+  function renderTransfer() {
+    const T = D.transfer, games = T.games(), from = $("#tfFrom"), to = $("#tfTo"), list = $("#tfList");
+    const keep = (sel) => sel.value;
+    const prevFrom = keep(from), prevTo = keep(to);
+    from.replaceChildren(); to.replaceChildren();
+    for (const { g, name } of games) { const o = el("option", "", name); o.value = g; from.append(o); to.append(o.cloneNode(true)); }
+    if (games.length < 2) {
+      list.replaceChildren(el("p", "hint", "Add at least two of FireRed, LeafGreen, Ruby, Sapphire and Emerald, each with a save, to move Pokémon between them."));
+      $("#tfMove").disabled = true; return;
+    }
+    if (games.some((x) => x.g === prevFrom)) from.value = prevFrom;
+    to.value = games.some((x) => x.g === prevTo && prevTo !== from.value) ? prevTo : games.find((x) => x.g !== from.value).g;
+    for (const b of $("#tfTabs").children) b.classList.toggle("on", b.dataset.w === tfWhere);
+    list.replaceChildren();
+    let mons = [];
+    try { mons = T.pokemon(from.value).filter((m) => m.where === tfWhere); } catch (e) { console.warn(e); }
+    if (!mons.length) list.append(el("p", "hint", tfWhere === "party" ? "No Pokémon in this team." : "No Pokémon in this PC."));
+    let lastBox = -1;
+    for (const m of mons) {
+      if (m.where === "pc" && m.box !== lastBox) { lastBox = m.box; list.append(el("b", "fboxname", "Box " + (m.box + 1))); }
+      const b = el("button", "fpmon big" + (m.shiny ? " shiny" : "") + (tfPick?.pid === m.pid && tfPick.where === m.where ? " picked" : ""));
+      b.append(el("span", "", m.egg ? "Egg" : m.nick && m.nick.toUpperCase() !== String(m.name).toUpperCase() ? `${m.nick} (${m.name})` : m.name), el("i", "", m.egg ? "" : "Lv" + m.level));
+      b.onclick = () => { tfPick = { ...m, from: from.value }; renderTransfer(); };
+      list.append(b);
+    }
+    if (tfPick && (tfPick.from !== from.value || !mons.some((m) => m.pid === tfPick.pid))) tfPick = null;
+    $("#tfMove").disabled = !tfPick || from.value === to.value;
+    $("#tfNote").textContent = tfPick ? `${tfPick.name} (Lv. ${tfPick.level}) goes from ${D.pretty(from.value)} to ${D.pretty(to.value)}'s PC.` : "";
+  }
+  $("#tfFrom").onchange = () => { tfPick = null; renderTransfer(); };
+  $("#tfTo").onchange = () => renderTransfer();
+  for (const b of $("#tfTabs").children) b.onclick = () => { tfWhere = b.dataset.w; renderTransfer(); };
+  $("#tfMove").onclick = () => {
+    if (!tfPick) return;
+    const to = $("#tfTo").value;
+    try {
+      const placed = D.transfer.move(tfPick.from, tfPick, to);
+      toast(`${tfPick.name} moved to ${placed}`, 4000);
+      tfPick = null; renderTransfer();
+    } catch (e) { toast("Couldn't move it: " + (e?.message || e), 5000); }
+  };
+
   // opened from a link: ?move=CODE
   const q = new URLSearchParams(location.search).get("move");
   if (q) {
     history.replaceState(null, "", location.pathname);
     setTimeout(() => { D.show("progress"); $("#moveCode").value = showCode(cleanCode(q)); }, 300);
   }
-  return { adopt, open: () => { D.show("progress"); renderDelta(); } };
+  return { adopt, open: () => { D.show("progress"); renderDelta(); try { renderTransfer(); } catch (e) { console.warn(e); } } };
 }

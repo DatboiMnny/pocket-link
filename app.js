@@ -1,20 +1,21 @@
 // Pocket Link: a GBA player with link cable support, built on mGBA's WebAssembly core.
 // Game files are chosen by the user and stay in this browser's storage (IndexedDB). Nothing is uploaded.
 import mGBA from "./vendor/mgba/mgba.wrapper.js";
-import { applyMix } from "./mix.js?v=2026.12.14-5";
-import * as DSS from "./ds-store.js?v=2026.12.14-5";
-import * as WORLD from "./world.js?v=2026.12.14-5";
-import { createWorldMap } from "./worldmap.js?v=2026.12.14-5";
-import { SPECIES } from "./species.js?v=2026.12.14-5";
-import { initFriends } from "./friends.js?v=2026.12.14-5";
-import { initProgress } from "./progress.js?v=2026.12.14-5";
-import { haptic, hapticsSupported, hapticLevel, setHapticLevel } from "./haptics.js?v=2026.12.14-5";
-import { captureWasmMemory, createGbaMemory } from "./gbamem.js?v=2026.12.14-5";
-import { patchShinyOdds, createShinyWatch, SHINY_ODDS } from "./shiny.js?v=2026.12.14-5";
-import { createTogether } from "./together.js?v=2026.12.14-5";
-import { applyPatch, patchKind, PatchError } from "./patch.js?v=2026.12.14-5";
-import { is7z, extract7z, ArchiveError } from "./sevenz.js?v=2026.12.14-5";
-import { readSkin, SkinView, SkinError, SYSTEM_NAMES } from "./skins.js?v=2026.12.14-5";
+import { applyMix } from "./mix.js?v=2026.12.14-6";
+import * as DSS from "./ds-store.js?v=2026.12.14-6";
+import * as WORLD from "./world.js?v=2026.12.14-6";
+import { createWorldMap } from "./worldmap.js?v=2026.12.14-6";
+import { SPECIES } from "./species.js?v=2026.12.14-6";
+import { initFriends } from "./friends.js?v=2026.12.14-6";
+import { initProgress } from "./progress.js?v=2026.12.14-6";
+import { quickStart, quickStartGames, cleanName, QuickStartError } from "./quickstart.js?v=2026.12.14-6";
+import { haptic, hapticsSupported, hapticLevel, setHapticLevel } from "./haptics.js?v=2026.12.14-6";
+import { captureWasmMemory, createGbaMemory } from "./gbamem.js?v=2026.12.14-6";
+import { patchShinyOdds, createShinyWatch, SHINY_ODDS } from "./shiny.js?v=2026.12.14-6";
+import { createTogether } from "./together.js?v=2026.12.14-6";
+import { applyPatch, patchKind, PatchError } from "./patch.js?v=2026.12.14-6";
+import { is7z, extract7z, ArchiveError } from "./sevenz.js?v=2026.12.14-6";
+import { readSkin, SkinView, SkinError, SYSTEM_NAMES } from "./skins.js?v=2026.12.14-6";
 
 captureWasmMemory(); // must run before the emulator starts, so the shiny alert can read the game
 
@@ -22,7 +23,7 @@ const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const BUTTONS = ["a", "b", "select", "start", "right", "left", "up", "down", "r", "l"];
 const GAMES = "/data/games/", SAVES = "/data/saves/", LINKDIR = "/data/link/";
-const VERSION = "2026.12.14-5";
+const VERSION = "2026.12.14-6";
 const PEER_PREFIX = "pocketlink-";
 // Optional self-hosted PeerJS server: ?peerserver=host:port (used for testing). Default is the free PeerJS cloud.
 const PEER_OPTS = (() => {
@@ -127,7 +128,7 @@ async function boot() {
   friends = initFriends(friendDeps());
   progress = initProgress({
     $, toast, show, RELAY, SAVES, UB, SPECIES, DSS, dsGames, dsSaves, base, pretty, identify, allGames, isDS, exists, readFile, sync, refreshLists, ubSpeciesNames,
-    M: () => M, mode: () => mode, session: () => session,
+    M: () => M, mode: () => mode, session: () => session, transfer,
   });
   together = createTogether({ getBus: () => gmem?.get() || null, net: friends.net, $, onNear: showNear });
   window.__pl = { get wm() { return wm; }, get friends() { return friends; }, M, get mode() { return mode; }, startLocalLink, startSingle, startDS, quit, DSS, get shinyWatch() { return shinyWatch; }, get gmem() { return gmem; }, get together() { return together; } }; // handy for debugging
@@ -236,6 +237,16 @@ async function romPath(g) {
   shinyBoosted.set(g, boosted);
   return path;
 }
+$("#journeyToggle").checked = (() => { try { return JSON.parse(localStorage.getItem("pl-journey"))?.on !== false; } catch { return true; } })();
+$("#journeyToggle").onchange = (e) => {
+  initJourney(); journey.on = e.target.checked; saveJourney();
+  toast(journey.on ? "Journey mode on: beat a region's first gym to unlock the next" : "Journey mode off: every region is open", 3500);
+};
+$("#journeyReset").onclick = () => {
+  if (!confirm("Start your journey over? You'll pick a starting region again (your saves aren't changed).")) return;
+  journey = { on: true, unlocked: [], manual: {} }; saveJourney(); $("#journeyToggle").checked = true;
+  toast("Pick your starting region on the map", 3000);
+};
 $("#mixToggle").checked = mixOn;
 $("#mixToggle").onchange = (e) => { mixOn = e.target.checked; try { localStorage.setItem("pl-mix", mixOn ? "1" : "0"); } catch {} toast(mixOn ? "Mixed regions on" : "Mixed regions off"); };
 
@@ -258,31 +269,74 @@ function regionPick(r, list) {
   if (want && list.includes(want)) return want;
   return list.find(hasSave) || list[0];
 }
+// ---------- journey mode: one region at a time ----------
+// You pick the region your journey starts in. Every other region stays locked until you beat the first gym
+// in the last region you unlocked; then you pick one more, go there, and beat its first gym for the next.
+// GBA badges are read from the save. DS saves can't be read for that yet, so there you say you did it.
+const JKEY = "pl-journey";
+let journey = (() => { try { return JSON.parse(localStorage.getItem(JKEY)); } catch { return null; } })();
+function saveJourney() { try { localStorage.setItem(JKEY, JSON.stringify(journey)); } catch {} }
+function initJourney() {
+  if (journey) return;
+  // existing players keep the regions they've already been playing
+  const started = REGIONS.filter((r) => regionGames(r, allGames()).some(hasSave)).map((r) => r.id);
+  journey = { on: true, unlocked: started, manual: {} };
+  saveJourney();
+}
+// badges in a region's game: a number, or null when the save can't tell us
+function badgesIn(rid) {
+  const r = REGIONS.find((x) => x.id === rid), list = r ? regionGames(r, allGames()) : [];
+  if (!list.length) return null;
+  const g = regionPick(r, list), id = identify(g) || {};
+  if (journey?.manual?.[rid]) return 1;
+  if (!hasSave(g)) return 0;
+  const fam = !isDS(g) && id.code?.[3] !== "J" ? WORLD.FAMILY[id.name] : null;
+  if (!fam) return null;
+  try { return WORLD.readProgress(M.FS.readFile(SAVES + base(g) + ".sav"), fam)?.badges ?? null; } catch { return null; }
+}
+function journeyNow() {
+  if (!journey?.on) return null;
+  const u = journey.unlocked || [];
+  if (!u.length) return { picking: true };
+  const last = u[u.length - 1], b = badgesIn(last);
+  return { last, ticket: (b || 0) >= 1, unknown: b === null };
+}
+const journeyLocked = (rid) => !!journey?.on && !(journey.unlocked || []).includes(rid) && !journeyNow()?.picking;
+
 // ---------- the world map ----------
-// Every region is an island on one map. Tap an island to zoom in, then a town.
+// One region at a time: swipe (or use the arrows) to flick to the next. Tap a town you've been to.
 // Kanto and Hoenn (GBA) light up the towns your save can Fly to, and you can fast travel to them:
 // the save is set to continue at that town (a copy of it is kept first). DS regions open where you saved.
 let wm = null, wmCtx = {}, wmSel = null;
 function regionStatus(r, games) {
   const list = regionGames(r, games);
-  if (!list.length) return { locked: true, lockText: "Add " + r.order.join(", ").replace(/, ([^,]*)$/, " or $1") };
+  if (!list.length) return withJourney(r, { locked: true, lockText: "Add " + r.order.join(", ").replace(/, ([^,]*)$/, " or $1") });
   const g = regionPick(r, list), saved = hasSave(g), id = identify(g) || {};
   let info = null;
   if (!isDS(g) && saved && WORLD.FAMILY[id.name] && id.code?.[3] !== "J") {
     try { info = WORLD.saveInfo(M.FS.readFile(SAVES + base(g) + ".sav"), id.name); } catch (e) { console.warn("save read", e); }
   }
   const towns = WORLD.REGION_MAP.find((x) => x.id === r.id).towns.map((t) => t.id);
-  const active = !saved ? new Set([WORLD.START_TOWN[r.id]]) : info ? new Set(info.visited) : new Set(towns);
+  // only towns you've been to light up (a DS save can't be read for that yet, so none are lit there)
+  const active = !saved ? new Set([WORLD.START_TOWN[r.id]]) : info ? new Set(info.visited) : new Set();
   if (info?.here) active.add(info.here);
   const status = !saved ? "New game" : info ? `${info.visited.size} town${info.visited.size === 1 ? "" : "s"} visited` : "Saved game";
-  return { g, saved, info, game: id.name, active, visited: info ? info.visited : null, here: info?.here || null, status };
+  const out = { g, saved, info, game: id.name, active, visited: info ? info.visited : null, here: info?.here || null, status };
+  return withJourney(r, out);
+}
+function withJourney(r, st) {
+  const j = journeyNow();
+  if (!j || (journey.unlocked || []).includes(r.id)) return st;
+  if (j.picking) return { ...st, journey: "pick", status: st.locked ? st.lockText : "Pick to start here" };
+  return { ...st, locked: true, journey: j.ticket ? "unlock" : "wait", gameMissing: !!st.lockText && !st.g, lockText: j.ticket ? "Ready to unlock" : `Beat ${j.last}'s first gym` };
 }
 function renderRegions(games) {
   if (!wm) {
     wm = createWorldMap($("#worldMap"), {
-      onRegion: (rid) => { wmSel = { rid }; wm.zoomTo(rid); wm.select(); renderCard(); },
+      onRegion: (rid) => goRegion(rid),
       onTown: (rid, tid) => { wmSel = { rid, tid }; wm.select(rid, tid); renderCard(); },
       onBackground: () => { if (wmSel?.tid) { wmSel = { rid: wmSel.rid }; wm.select(); renderCard(); } },
+      onSwipe: (d) => flick(d),
     });
   }
   wmCtx = {};
@@ -321,6 +375,27 @@ function renderCard() {
   const btn = (label, fn, cls = "") => { const b = document.createElement("button"); b.className = "wm-opt " + cls; b.textContent = label; b.onclick = fn; return b; };
   const head = (t, sub) => `<b class="wm-h">${esc(t)}</b><p class="wm-say">${esc(sub)}</p>`;
   const row = document.createElement("div"); row.className = "wm-btns";
+  const addText = "Add " + r.order.join(", ").replace(/, ([^,]*)$/, " or $1");
+  if (c.journey === "pick") {
+    card.innerHTML = head(r.id, `${r.blurb}. Pick the region your journey starts in. The others unlock one at a time: beat the first gym where you are, then choose the next.`);
+    if (c.g) row.append(btn(`Start my journey in ${r.id}`, () => { journey.unlocked = [r.id]; saveJourney(); renderRegions(allGames()); goRegion(r.id); toast(`Your journey starts in ${r.id}!`, 3000); }, "primary big"));
+    else card.querySelector(".wm-say").textContent += ` ${addText} under “Games, saves & settings” first.`;
+    card.append(row); return typeIn(card);
+  }
+  if (c.journey === "unlock") {
+    const j = journeyNow();
+    card.innerHTML = head(r.id, `You beat the first gym in ${j.last}! You can unlock one more region. ${r.blurb}.`);
+    if (c.g) row.append(btn(`Unlock ${r.id}`, () => { journey.unlocked.push(r.id); saveJourney(); renderRegions(allGames()); goRegion(r.id); toast(`${r.id} unlocked! Beat its first gym to unlock the next.`, 4000); }, "primary big"));
+    else card.querySelector(".wm-say").textContent += ` ${addText} under “Games, saves & settings” to unlock it.`;
+    card.append(row); return typeIn(card);
+  }
+  if (c.journey === "wait") {
+    const j = journeyNow();
+    card.innerHTML = head(r.id, `Locked. Beat the first gym in ${j.last} to unlock another region.${j.unknown ? ` ${j.last} is a DS game, and Pocket Link can't read DS badges yet: tap below once you've beaten it.` : ""}`);
+    if (j.unknown) row.append(btn(`I beat ${j.last}'s first gym`, () => { journey.manual[j.last] = true; saveJourney(); renderRegions(allGames()); goRegion(r.id); }, "primary"));
+    row.append(btn(`Go to ${j.last}`, () => goRegion(j.last)));
+    card.append(row); return typeIn(card);
+  }
   if (c.locked) {
     card.innerHTML = head(town ? town.name : r.id, `${r.blurb}. ${c.lockText} under “Games, saves & settings” to unlock it.`);
     return typeIn(card);
@@ -328,12 +403,15 @@ function renderCard() {
   const ver = c.game ? ` · ${c.game}` : "";
   if (!town) {
     const here = c.here ? ` · saved near ${rm.towns.find((t) => t.id === c.here).name}` : "";
-    card.innerHTML = head(r.id + ver, c.saved ? c.status + here + (c.info ? ". Lit towns are places you've been: tap one to fly there." : ".") : r.blurb + ". Your adventure starts in " + startTown.name + ".");
-    row.append(btn(c.saved ? "Continue in " + r.id : "Start in " + startTown.name, () => startGame(c.g), "primary big"));
+    const qs = !c.saved && quickStartGames.includes(c.game);
+    card.innerHTML = head(r.id + ver, c.saved ? c.status + here + (c.info ? ". Lit towns are places you've been: tap one to fly there." : ".") : r.blurb + ". Your adventure starts in " + startTown.name + "." + (qs ? " Quick start skips the opening: you start in Oak's lab, picking your starter." : ""));
+    if (qs) row.append(btn("Quick start: skip to the starter", () => runQuickStart(c.g), "primary big"));
+    row.append(btn(c.saved ? "Continue in " + r.id : qs ? "Play the opening" : "Start in " + startTown.name, () => startGame(c.g), qs ? "" : "primary big"));
   } else if (!c.saved) {
     if (town.id === startTown.id) {
-      card.innerHTML = head(town.name, `${r.id}${ver} · a new adventure starts here.`);
-      row.append(btn("Start a new game here", () => startGame(c.g), "primary big"));
+      card.innerHTML = head(town.name, `${r.id}${ver} · a new adventure starts here.${quickStartGames.includes(c.game) ? " Quick start skips the opening and hands over in Oak's lab, as you pick your starter." : ""}`);
+      if (quickStartGames.includes(c.game)) row.append(btn("Quick start: skip to the starter", () => runQuickStart(c.g), "primary big"));
+      row.append(btn(quickStartGames.includes(c.game) ? "Play the opening" : "Start a new game here", () => startGame(c.g), quickStartGames.includes(c.game) ? "" : "primary big"));
     } else {
       card.innerHTML = head(town.name, `${r.id} · every journey here starts in ${startTown.name}. Once you've been here and saved, you can fly straight back.`);
       row.append(btn("Start in " + startTown.name, () => startGame(c.g), "primary"));
@@ -390,9 +468,41 @@ async function flyTo(rid, town) {
   await startSingle(c.g);
   toast(`Choose CONTINUE and you'll arrive in ${town.name}`, 6000);
 }
+// one region at a time: arrows, dots, swipes and the arrow keys move between them
+function goRegion(rid, ms) {
+  wmSel = { rid };
+  wm.select(); wm.zoomTo(rid, ms);
+  try { localStorage.setItem("pl-map-region", rid); } catch {}
+  renderCard(); renderNav();
+}
+function flick(d) {
+  const ids = REGIONS.map((r) => r.id), i = ids.indexOf(wmSel?.rid) + d;
+  if (i < 0 || i >= ids.length) return false;
+  vibrate("dir");
+  goRegion(ids[i]);
+  return true;
+}
+function renderNav() {
+  const dots = $("#wmDots"); dots.replaceChildren();
+  for (const r of REGIONS) {
+    const b = document.createElement("button");
+    b.className = "wm-dot" + (r.id === wmSel?.rid ? " on" : "") + (wmCtx[r.id]?.locked ? " locked" : "");
+    b.setAttribute("aria-label", r.id); b.style.setProperty("--rc", r.color);
+    b.innerHTML = `<i></i><span>${r.id}</span>`;
+    b.onclick = () => goRegion(r.id);
+    dots.append(b);
+  }
+  const i = REGIONS.findIndex((r) => r.id === wmSel?.rid);
+  $("#wmPrev").disabled = i <= 0; $("#wmNext").disabled = i >= REGIONS.length - 1;
+}
+$("#wmPrev").onclick = () => flick(-1);
+$("#wmNext").onclick = () => flick(1);
+addEventListener("keydown", (e) => {
+  if (!$("#regions").classList.contains("active") || e.target.closest?.("input,select,textarea")) return;
+  if (e.key === "ArrowLeft") flick(-1); else if (e.key === "ArrowRight") flick(1);
+});
 $("#wmBack").onclick = () => {
   if (wmSel?.tid) { wmSel = { rid: wmSel.rid }; wm.select(); renderCard(); }
-  else if (wmSel) { wmSel = null; wm.zoomTo(null); renderCard(); }
   else show("home");
 };
 $("#startBtn").onclick = () => {
@@ -402,13 +512,15 @@ $("#startBtn").onclick = () => {
     $("#manageBox").scrollIntoView({ behavior: "smooth" });
     return toast("Add your game files first", 3000);
   }
+  initJourney();
   renderRegions(allGames());
   show("regions");
-  // open on the region you played last
-  let last = null; try { last = localStorage.getItem("pl-last"); } catch {}
-  const rid = last && allGames().includes(last) ? identify(last)?.region : null;
-  wmSel = rid && !wmCtx[rid]?.locked ? { rid } : null;
-  wm.select(); wm.zoomTo(wmSel?.rid || null, 0); renderCard();
+  // open on the region you played last (or looked at last, or the first you can play)
+  let last = null, looked = null; try { last = localStorage.getItem("pl-last"); looked = localStorage.getItem("pl-map-region"); } catch {}
+  const played = last && allGames().includes(last) ? identify(last)?.region : null;
+  const j = journeyNow();
+  const rid = [played, looked, j?.last].find((x) => x && wmCtx[x] && !wmCtx[x].locked) || REGIONS.find((r) => !wmCtx[r.id]?.locked)?.id || REGIONS[0].id;
+  goRegion(rid, 0);
 };
 $$("[data-home]").forEach((b) => (b.onclick = () => show("home")));
 
@@ -1070,7 +1182,34 @@ function setClock(on) {
 
 // ---------- Nintendo DS (EmulatorJS + DeSmuME in ds.html) ----------
 // The DS runs in its own frame so its memory is freed when you quit, and it can't clash with mGBA.
-function startGame(g) { return isDS(g) ? startDS(g) : startSingle(g); }
+// Quick start (FireRed / LeafGreen): plays the opening at high speed and hands over in Oak's lab
+async function runQuickStart(g) {
+  if (hasSave(g)) return startGame(g);
+  let suggested = ""; try { suggested = JSON.parse(localStorage.getItem("pl-friends"))?.me?.name || ""; } catch {}
+  const asked = prompt("Your trainer's name? (up to 7 letters)", cleanName(suggested) || "RED");
+  if (asked === null) return;
+  const name = cleanName(asked) || "RED";
+  const girl = confirm(`${name}: play as a girl? (OK = girl, Cancel = boy)`);
+  await startGame(g);
+  if (mode !== "single" || session?.game !== g) return;
+  const ov = $("#qsOverlay"); let stop = false;
+  ov.hidden = false; $("#qsStop").onclick = () => { stop = true; };
+  const step = (t, f) => { $("#qsText").textContent = t; $("#qsBar").style.width = Math.round(f * 100) + "%"; };
+  try {
+    await quickStart({ M, getBus: () => gmem?.get() || null, name, rival: identify(g)?.name === "LeafGreen" ? "BLUE" : "GREEN", girl, onStep: step, cancelled: () => stop || mode !== "single" });
+    vibrate("ok");
+    toast("You're in Oak's lab. Walk up to the table and pick your starter!", 6000);
+  } catch (e) {
+    if (e instanceof QuickStartError && e.message === "Stopped") toast("Stopped. You can carry on from here.", 3000);
+    else { console.warn(e); toast("Quick start couldn't finish (" + (e?.message || e) + "). You can carry on from here.", 6000); }
+  } finally { ov.hidden = true; setFF(1); }
+}
+function startGame(g) {
+  const rid = identify(g)?.region;
+  if (rid && journeyLocked(rid)) { toast(`${rid} is locked in Journey mode. Beat the first gym in ${journeyNow()?.last} to unlock another region.`, 5000); return; }
+  if (rid && journeyNow()?.picking) { journey.unlocked = [rid]; saveJourney(); toast(`Your journey starts in ${rid}!`, 3000); }
+  return isDS(g) ? startDS(g) : startSingle(g);
+}
 const dsFrame = () => $("#dsFrame")?.contentWindow || null;
 let dsUrl = null, dsSaveWrite = Promise.resolve();
 async function startDS(g) {
@@ -1560,6 +1699,69 @@ function battleInfo(g, m) {
 // Each side checks its own save, keeps a backup, and can put the backup back if the other side fails.
 const UB_SAV = SAVES + base(UB) + ".sav", UB_BACKUPS = SAVES + "backup/";
 const UB_BOXES = 13; // boxes 1-13 sit where the original games keep them (checked on the real game); 14-25 are elsewhere
+const famOfGame = (g) => (g === UB ? "frlg" : WORLD.FAMILY[identify(g)?.name] || null);
+const boxesOf = (g) => (g === UB ? UB_BOXES : WORLD.BOXES);
+// every Pokémon in a GBA game's save: the team, then the PC. Each: { where: "party"|"pc", slot, box, pid, raw (base64) ... }
+function pokemonIn(g) {
+  const ub = g === UB, fam = famOfGame(g);
+  if (!fam) return [];
+  const names = ub ? ubSpeciesNames() : null, look = names ? names.name : SPECIES, max = names ? names.max : 411;
+  const sav = M.FS.readFile(SAVES + base(g) + ".sav"), t = tablesFor(g), out = [];
+  (WORLD.readPartyRaw(sav, fam) || []).forEach((r, slot) => {
+    const m = WORLD.monFromRaw(r, look, max);
+    if (m) out.push({ ...battleInfo(g, m), where: "party", slot, pid: m.pid, raw: b64(r) });
+  });
+  for (const { box, slot, raw } of WORLD.readBoxesRaw(sav, ub) || []) {
+    if (box >= boxesOf(g)) continue;
+    const pad = new Uint8Array(100); pad.set(raw);
+    const m = WORLD.monFromRaw(pad, look, max);
+    if (!m) continue;
+    const { species, exp } = WORLD.speciesExp(raw);
+    m.level = WORLD.levelFromExp(exp, t && species < t.NS ? t.growth[species] : 0);
+    const info = battleInfo(g, m); delete info.st; // no battle stats in the PC
+    out.push({ ...info, where: "pc", box, slot, pid: m.pid, raw: b64(raw) });
+  }
+  return out;
+}
+// Moving Pokémon between your own GBA games (FireRed, LeafGreen, Ruby, Sapphire, Emerald): they all keep
+// Pokémon the same way, so one goes from a team or PC into the other game's PC. Unbound numbers its
+// Pokémon differently, so it isn't part of this.
+const transfer = {
+  games() {
+    return allGames().filter((g) => !isDS(g) && g !== UB && hasSave(g) && WORLD.FAMILY[identify(g)?.name] && identify(g)?.code?.[3] !== "J")
+      .map((g) => ({ g, name: pretty(g) }));
+  },
+  pokemon: (g) => pokemonIn(g),
+  blocked(...games) {
+    if (mode && games.includes(session?.game)) return "Save in the game and quit to the home screen first.";
+    if (mode) return "Quit your game first.";
+    return "";
+  },
+  move(from, mon, to) {
+    const why = this.blocked(from, to);
+    if (why) throw new WORLD.SaveEditError(why);
+    if (from === to) throw new WORLD.SaveEditError("Pick a different game to move it to.");
+    const src = new Uint8Array(M.FS.readFile(SAVES + base(from) + ".sav")), dst = new Uint8Array(M.FS.readFile(SAVES + base(to) + ".sav"));
+    const here = pokemonIn(from).find((m) => m.where === mon.where && m.slot === mon.slot && (mon.where === "party" || m.box === mon.box));
+    if (!here || here.pid !== mon.pid) throw new WORLD.SaveEditError("That Pokémon isn't where it was anymore.");
+    if (mon.where === "party" && !pokemonIn(from).some((m) => m.where === "party" && !m.egg && m.pid !== mon.pid)) throw new WORLD.SaveEditError("That's the last Pokémon in that team that can battle. Pick another, or one from the PC.");
+    const free = WORLD.freeBoxSlot(dst, false);
+    if (!free) throw new WORLD.SaveEditError(`${pretty(to)}'s PC is full.`);
+    // backups of both saves first
+    try { M.FS.mkdir(SAVES + "backup"); } catch {}
+    const stamp = new Date().toISOString().slice(0, 16).replace(":", "-");
+    M.FS.writeFile(`${SAVES}backup/${base(from)} (before moving ${stamp}).sav`, src);
+    M.FS.writeFile(`${SAVES}backup/${base(to)} (before moving ${stamp}).sav`, dst);
+    const raw = unb64(mon.raw);
+    WORLD.writeBoxMon(dst, false, free.box, free.slot, raw.subarray(0, 80));
+    if (mon.where === "party") WORLD.removePartyMon(src, famOfGame(from), mon.slot);
+    else WORLD.writeBoxMon(src, false, mon.box, mon.slot, null);
+    M.FS.writeFile(SAVES + base(to) + ".sav", dst);
+    M.FS.writeFile(SAVES + base(from) + ".sav", src);
+    sync(true);
+    return `${pretty(to)}'s PC (Box ${free.box + 1})`;
+  },
+};
 const ubTrade = {
   // why trading can't happen right now (or "" if it can)
   blocked() {
@@ -1569,25 +1771,7 @@ const ubTrade = {
     return "";
   },
   // your Pokémon: the team, then PC boxes 1-13. Each: { where: "party"|"pc", slot, box, pid, raw (base64) ... }
-  pokemon() {
-    const names = ubSpeciesNames(), look = names ? names.name : SPECIES, max = names ? names.max : 411;
-    const sav = M.FS.readFile(UB_SAV), t = tablesFor(UB), out = [];
-    (WORLD.readPartyRaw(sav, "frlg") || []).forEach((r, slot) => {
-      const m = WORLD.monFromRaw(r, look, max);
-      if (m) out.push({ ...battleInfo(UB, m), where: "party", slot, pid: m.pid, raw: b64(r) });
-    });
-    for (const { box, slot, raw } of WORLD.readBoxesRaw(sav, true) || []) {
-      if (box >= UB_BOXES) continue;
-      const pad = new Uint8Array(100); pad.set(raw);
-      const m = WORLD.monFromRaw(pad, look, max);
-      if (!m) continue;
-      const { species, exp } = WORLD.speciesExp(raw);
-      m.level = WORLD.levelFromExp(exp, t && species < t.NS ? t.growth[species] : 0);
-      const info = battleInfo(UB, m); delete info.st; // no battle stats in the PC
-      out.push({ ...info, where: "pc", box, slot, pid: m.pid, raw: b64(raw) });
-    }
-    return out;
-  },
+  pokemon() { return pokemonIn(UB); },
   // can the team give this one away? (the game needs at least one Pokémon that isn't an Egg)
   canGive(mon, getting) {
     if (mon.where !== "party" || (getting && getting.length === 100)) return "";

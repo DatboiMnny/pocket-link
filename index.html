@@ -11,7 +11,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="style.css?v=2026.12.14-5">
+<link rel="stylesheet" href="style.css?v=2026.12.14-6">
 <!-- GitHub Pages can't send the headers the emulator's threads need; this service worker adds them. -->
 <script src="coi-serviceworker.js"></script>
 </head>
@@ -69,6 +69,7 @@
       <div class="card-head"><h2>Your games</h2><button class="btn primary" id="addGameBtn">Add game</button></div>
       <p class="hint">Tap <b>Start</b> on a game to play it. Each game keeps its own save. Add more with <b>Add game</b> (.gba, .nds, .zip or .7z); files stay on this phone. DS games are big (up to 256 MB), so adding one takes a moment.</p>
       <ul id="gameList" class="list"></ul>
+      <label class="switch"><input type="checkbox" id="journeyToggle" checked><span class="track"></span><span class="txt"><b>Journey mode</b><small>Pick one region to start in. The others unlock one at a time: beat the first gym where you are, then pick the next region. <button type="button" class="linkbtn" id="journeyReset">Start over</button></small></span></label>
       <label class="switch"><input type="checkbox" id="mixToggle"><span class="track"></span><span class="txt"><b>Mixed regions</b><small>One Kanto, one Hoenn. FireRed and LeafGreen each get both versions' wild Pokémon, and Ruby, Sapphire and Emerald each get all three versions'. Your game file and saves aren't changed.</small></span></label>
       <div id="regionVersions" class="regver"></div>
       <input type="file" id="romInput" hidden><!-- no accept filter: iOS greys out .gba files when one is set -->
@@ -96,7 +97,10 @@
   <!-- ===== Region select ===== -->
   <section id="regions" class="view worldview">
     <header class="top"><button class="btn icon" id="wmBack" aria-label="Back">‹</button><h1 id="wmTitle">World map</h1></header>
-    <div class="wmframe" id="worldMap" role="img" aria-label="World map of every region"></div>
+    <div class="wmcol">
+      <div class="wmframe" id="worldMap" role="img" aria-label="Map of the region"></div>
+      <div class="wm-nav" id="wmNav"><button class="wm-arrow" id="wmPrev" aria-label="Previous region">‹</button><div class="wm-dots" id="wmDots"></div><button class="wm-arrow" id="wmNext" aria-label="Next region">›</button></div>
+    </div>
     <div id="wmCard" class="wmcard"></div>
   </section>
 
@@ -156,6 +160,16 @@
       <div class="row"><button class="btn primary" id="deltaPick">Choose save file</button></div>
       <input type="file" id="deltaInput" hidden>
       <div id="deltaResult" class="dresult" hidden></div>
+    </div>
+    <div class="glass card">
+      <h2>Bring your team along</h2>
+      <p class="hint">Move a Pokémon from one of your games to another: FireRed, LeafGreen, Ruby, Sapphire and Emerald. It goes into the other game's PC. Save and quit the game first. Both saves are backed up.</p>
+      <div class="drow movefrom"><label>From <select id="tfFrom"></select></label></div>
+      <div class="fpicktabs" id="tfTabs"><button data-w="party" class="on">Team</button><button data-w="pc">PC</button></div>
+      <div class="fpick tfpick" id="tfList"></div>
+      <div class="drow"><label>To <select id="tfTo"></select></label></div>
+      <div class="row"><button class="btn primary" id="tfMove" disabled>Move it</button></div>
+      <p class="hint" id="tfNote"></p>
     </div>
     <div class="glass card">
       <h2>Move to another device</h2>
@@ -389,8 +403,9 @@
 
 <div id="fPop" class="fpop" hidden role="dialog" aria-live="polite"><div class="wmcard"><div class="fmon" hidden></div><b class="wm-h"></b><p class="wm-say"></p><div class="fpbody"></div><div class="wm-btns"></div></div></div>
 <div id="fWait" class="fpop" hidden role="dialog" aria-live="polite"><div class="wmcard"><b class="wm-h">Link cable</b><p class="wm-say"></p><div class="wm-btns"><button class="wm-opt" id="fWaitCancel">Cancel</button></div></div></div>
+<div id="qsOverlay" class="qsov" hidden role="dialog" aria-live="polite"><div class="wmcard"><b class="wm-h">Quick start</b><p class="wm-say" id="qsText">Starting…</p><div class="qsbar"><i id="qsBar"></i></div><p class="hint">Playing the opening for you at high speed. You'll take over in Oak's lab, as you pick your starter.</p><div class="wm-btns"><button class="wm-opt" id="qsStop">Stop</button></div></div></div>
 <div id="toast" class="toast" hidden></div>
 </div>
-<script type="module" src="app.js?v=2026.12.14-5"></script>
+<script type="module" src="app.js?v=2026.12.14-6"></script>
 </body>
 </html>

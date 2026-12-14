@@ -21,10 +21,31 @@ For Pokémon Ruby, Sapphire, Emerald, FireRed and LeafGreen:
 - **Shiny alert**: when a shiny appears in battle you get a gold message with its name, a flash and a buzz, so you can't miss it. The Menu shows a shiny hunt count: encounters since your last shiny and how many you've found. English releases.
 
 ## World map and fast travel
-START opens a pixel-art world map with every region as an island: Kanto (with the Sevii Islands) joined to Johto, Hoenn, Sinnoh and Unova. Tap an island to zoom in, drag to look around, tap a town.
+START opens a pixel-art map one region at a time: Kanto (with the Sevii Islands), Hoenn, Johto, Sinnoh and Unova.
+- **Moving between regions:** swipe sideways, or use the arrows, dots or arrow keys, to glide across the sea to the next region. Other regions fade into the haze.
+- **Opening region:** the map opens on the region you last played.
+- **Fast travel:** only towns you've been to light up and can be flown to.
 - **Kanto and Hoenn** read your save: towns you can Fly to in the game light up, and a pin marks where you saved. Choose *Fly* and the app sets your save to continue at that town (the same "continue somewhere else" warp the games use after the Hall of Fame or a link-room save), then starts the game: pick CONTINUE and you're there. A copy of the save from before the trip is kept as `<game> (before fast travel).sav` in the save list.
 - **Johto, Sinnoh and Unova** open the DS game where you last saved.
 - A region with no save yet starts a new game from its first town.
+- **Quick start (FireRed and LeafGreen):** skips the opening and hands over in Professor Oak's lab, as you pick your starter.
+  - It plays the real game at high speed, pressing the buttons a player would, and steers by reading the player's map and position from the game's memory: through the intro, down the stairs, out the door and north until Oak stops you.
+  - It writes in your trainer name and boy or girl, and moves the text along with B, which can't pick a Poké Ball.
+  - About 30 seconds on FireRed US. Every story event still happens, so the save is normal (`quickstart.js`).
+
+### Journey mode
+On by default (switch under Games, saves & settings, with "Start over").
+- You pick the region your journey starts in. Every other region stays locked until you beat the first gym in the last region you unlocked. Then you pick one more region, go there, and beat its first gym to unlock the next.
+- **Badges:** GBA badges are read from the save. DS saves can't be read for that yet, so for a DS region you tap "I beat the first gym" once you have.
+- **Existing players** keep every region they've already been playing.
+- **Locked regions** can't be started from the map or the games list.
+
+### Bring your team along
+Under Your progress: move a Pokémon from one GBA game to another (FireRed, LeafGreen, Ruby, Sapphire, Emerald), from its team or PC into the other game's PC.
+- They all keep Pokémon the same way, so the 80-byte Pokémon moves as it is, and its checksums stay valid.
+- Both saves are backed up first.
+- It won't take the last team Pokémon that can battle.
+- Unbound numbers its Pokémon differently, so it isn't part of this.
 - Save offsets, Fly flags and Fly spots come from the pret decompilations (`world.js`). Checksums are verified before and recomputed after the edit; a save that doesn't check out is left alone. Japanese versions are not edited.
 - The map art is generated (`worldmap.js`): terrain painted pixel by pixel, scaled up with crisp pixels, a built-in 5×7 pixel font for town names, and a CSS-transform camera for smooth zooming.
 
