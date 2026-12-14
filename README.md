@@ -69,6 +69,20 @@ The **Play Pokémon Unbound** button on the home screen sets up the fan-made Fir
 - Unbound marks its save sections with its own signature (0x01121999) and uses the whole 4,080 bytes of each sector, and Pocket Link handles both. The save writer finds each section's checksum length from the save itself and won't touch a save it doesn't recognise. This was checked on the real game: a traded save loads with "Continue" and the Pokémon is in the party.
 - **Compare teams** plays out every one-on-one matchup between your party and your friend's, in any GBA Pokémon game, including Unbound against Unbound. It uses each Pokémon's real stats from the save, its types and its moves' power and type, read from each game file, with the modern type chart (Fairy included). It shows who'd win more often and how each Pokémon does. It's an estimate: no abilities, held items, status moves or switching.
 
+## Your progress
+**Bring a save from Delta** (or any emulator):
+- Your in-game save comes over, not the emulator's save states, so save in the game first.
+- In Delta, press and hold the game, then tap Export Save File → Save to Files. In Pocket Link, go to Your progress → Choose save file.
+- Pocket Link reads the save and works out which game it's for: FireRed/LeafGreen, Ruby/Sapphire, Emerald or Unbound (by the save's own signature and checksums). It shows the trainer, play time, badges and party, and picks the matching game.
+- If you already have a save for that game, it's backed up first, and you're warned if it has more play time. DS saves work too; pick the game.
+
+**Move to another device** (no account):
+- "Send from this device" packs your saves, save states, skins, settings and friends into one file. It's compressed, then encrypted (AES-GCM) with a key made from a random 12-character code, and sent to the public relay (ntfy.sh) as an attachment.
+- The relay only sees encrypted bytes and deletes them after about 3 hours.
+- On the other device, type the code, or open the link from "Send the link to my other device". Each save goes to the matching game there by its cartridge ID (or Unbound), whatever the game file is called. Saves already there are backed up first.
+- Games that aren't on the new device yet get their save as soon as you add them. Game files never move.
+- If everything is over 15 MB, save states are left out first, then skins.
+
 ## Mixed regions
 On by default (switch under Your games). When FireRed, LeafGreen, Ruby, Sapphire or Emerald starts, the app rewrites the wild encounter tables of an in-memory copy so each Kanto game has both Kanto versions' wild Pokémon and each Hoenn game has all three Hoenn versions'. The game file and saves are never changed. Table data comes from the public pret decompilations (`mix/region-mix.json`, generator logic in `mix.js` comments). A few Emerald-only areas (e.g. Artisan Cave, Desert Underpass) have no Ruby/Sapphire equivalent, so Ditto, Smeargle, Wooper, Quagsire, Remoraid and Octillery still need Emerald or a trade.
 

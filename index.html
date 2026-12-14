@@ -11,7 +11,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="style.css?v=2026.12.14-2">
+<link rel="stylesheet" href="style.css?v=2026.12.14-3">
 <!-- GitHub Pages can't send the headers the emulator's threads need; this service worker adds them. -->
 <script src="coi-serviceworker.js"></script>
 </head>
@@ -30,6 +30,8 @@
     <button class="startbtn" id="startBtn"><span>START</span><small id="startSub">Open the world map</small></button>
 
     <button class="friendsbtn" id="friendsBtn"><span class="fball-lg"></span><span><b>Friends</b><small>Add friends, show off your team, trade and battle</small></span><em id="friendsBadge" hidden></em></button>
+
+    <button class="friendsbtn progbtn" id="progressBtn"><span class="progicon" aria-hidden="true">⇄</span><span><b>Your progress</b><small>Bring a save from Delta, or move everything to another device</small></span></button>
 
     <button class="hackbtn" id="ubBtn"><img class="hackart" src="art/unbound.jpg" alt=""><span><b>Play Pokémon Unbound</b><small id="ubSub">Fan-made FireRed with a new region. Set up once with your own game</small></span></button>
 
@@ -115,6 +117,33 @@
       <label class="fsw ftog"><input type="checkbox" id="fTogether" checked> Play together: friends in the same game see me walking around (FireRed/LeafGreen, Ruby/Sapphire, Emerald)</label>
       <p class="fnote">Friends see you while you both have Pocket Link open. Trade and Battle open a link cable: then both go to the 2nd floor of a Pokémon Center.</p>
     </details>
+  </section>
+
+  <!-- ===== Your progress: saves from other emulators, moving to another device ===== -->
+  <section id="progress" class="view">
+    <header class="top"><button class="btn icon" data-home>‹</button><h1>Your progress</h1></header>
+    <div class="glass card">
+      <h2>Bring a save from Delta</h2>
+      <p class="hint">Your in-game save comes over, not Delta's save states. So first, in Delta, <b>save in the game</b> (Start menu → Save).</p>
+      <ol class="steps">
+        <li>In Delta's game list, <b>press and hold</b> the game.</li>
+        <li>Tap <b>Export Save File</b>, then <b>Save to Files</b>.</li>
+        <li>Here, tap <b>Choose save file</b> and pick it. The game needs to be on this phone too.</li>
+      </ol>
+      <p class="hint">Other emulators work the same way: any <b>.sav</b> (or .srm/.dsv) file. For Pokémon Unbound, use the same Unbound version on both.</p>
+      <div class="row"><button class="btn primary" id="deltaPick">Choose save file</button></div>
+      <input type="file" id="deltaInput" hidden>
+      <div id="deltaResult" class="dresult" hidden></div>
+    </div>
+    <div class="glass card">
+      <h2>Move to another device</h2>
+      <p class="hint">Sends your saves, save states, skins, settings and friends to your other phone, tablet or computer with a code. No account. It's encrypted with the code, so only someone with the code can open it. Game files don't move: add them on the other device too.</p>
+      <div class="row"><button class="btn primary" id="moveSend">Send from this device</button></div>
+      <div id="moveOut" class="dresult" hidden></div>
+      <h2 class="h2gap">Get from another device</h2>
+      <div class="fadd movein"><input id="moveCode" maxlength="16" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX" aria-label="Code from your other device"><button class="btn" id="moveGet">Get</button></div>
+      <div id="moveIn" class="dresult" hidden></div>
+    </div>
   </section>
 
   <!-- ===== Pokémon Unbound setup ===== -->
@@ -340,6 +369,6 @@
 <div id="fWait" class="fpop" hidden role="dialog" aria-live="polite"><div class="wmcard"><b class="wm-h">Link cable</b><p class="wm-say"></p><div class="wm-btns"><button class="wm-opt" id="fWaitCancel">Cancel</button></div></div></div>
 <div id="toast" class="toast" hidden></div>
 </div>
-<script type="module" src="app.js?v=2026.12.14-2"></script>
+<script type="module" src="app.js?v=2026.12.14-3"></script>
 </body>
 </html>

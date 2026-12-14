@@ -69,6 +69,7 @@ export const deleteSave = (name) => tx("saves", "readwrite", (s) => s.delete(nam
 
 export const getState = (name, slot) => tx("states", "readonly", (s) => s.get(name + "#" + slot)).then((r) => (r ? new Uint8Array(r) : null));
 export const putState = (name, slot, bytes) => tx("states", "readwrite", (s) => s.put(new Uint8Array(bytes), name + "#" + slot));
+export const listStates = () => tx("states", "readonly", (s) => s.getAllKeys()); // "game.nds#slot"
 
 // Where a game being built on the phone goes, piece by piece, so it never has to sit in memory whole.
 // Pieces stored in IndexedDB come back as Blobs kept on disk, and one Blob of them all is cheap.

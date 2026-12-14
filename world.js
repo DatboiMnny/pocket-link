@@ -401,3 +401,22 @@ export function romGameData(rom) {
     move: moves == null ? null : (id) => { const o = moves + id * 12; return o + 12 <= rom.length ? { power: rom[o + 1], type: rom[o + 2] } : null; },
   };
 }
+
+// ---------- which game is this save from? ----------
+// Unbound has its own signature. Otherwise the length of section 0's checksum tells the games apart
+// (SaveBlock2 is 0xF24 bytes in FireRed/LeafGreen, 0xF2C in Emerald, 0x890 in Ruby/Sapphire).
+export function identifySave(bytes) {
+  const save = readSave(bytes);
+  if (!save) return null;
+  const s0 = save.sec[0];
+  if (u32(bytes, s0 + 0xFF8) === 0x01121999) return { fam: "frlg", unbound: true };
+  const stored = u16(bytes, s0 + 0xFF6);
+  let fams = [["frlg", 0xF24], ["e", 0xF2C], ["rs", 0x890]].filter(([, size]) => checksum(bytes, s0, size) === stored).map(([f]) => f);
+  // more than one fits (the end of SaveBlock2 can be all zeros): go by where real party Pokémon are
+  if (fams.length > 1) {
+    const valid = (f) => (readSaveParty(bytes, f, () => "x", 0xFFFF) || []).length;
+    const best = Math.max(...fams.map(valid));
+    if (best > 0) fams = fams.filter((f) => valid(f) === best);
+  }
+  return { fam: fams.length === 1 ? fams[0] : null, maybe: fams, unbound: false };
+}

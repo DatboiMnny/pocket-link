@@ -1,19 +1,20 @@
 // Pocket Link: a GBA player with link cable support, built on mGBA's WebAssembly core.
 // Game files are chosen by the user and stay in this browser's storage (IndexedDB). Nothing is uploaded.
 import mGBA from "./vendor/mgba/mgba.wrapper.js";
-import { applyMix } from "./mix.js?v=2026.12.14-2";
-import * as DSS from "./ds-store.js?v=2026.12.14-2";
-import * as WORLD from "./world.js?v=2026.12.14-2";
-import { createWorldMap } from "./worldmap.js?v=2026.12.14-2";
-import { SPECIES } from "./species.js?v=2026.12.14-2";
-import { initFriends } from "./friends.js?v=2026.12.14-2";
-import { haptic, hapticsSupported, hapticLevel, setHapticLevel } from "./haptics.js?v=2026.12.14-2";
-import { captureWasmMemory, createGbaMemory } from "./gbamem.js?v=2026.12.14-2";
-import { patchShinyOdds, createShinyWatch, SHINY_ODDS } from "./shiny.js?v=2026.12.14-2";
-import { createTogether } from "./together.js?v=2026.12.14-2";
-import { applyPatch, patchKind, PatchError } from "./patch.js?v=2026.12.14-2";
-import { is7z, extract7z, ArchiveError } from "./sevenz.js?v=2026.12.14-2";
-import { readSkin, SkinView, SkinError, SYSTEM_NAMES } from "./skins.js?v=2026.12.14-2";
+import { applyMix } from "./mix.js?v=2026.12.14-3";
+import * as DSS from "./ds-store.js?v=2026.12.14-3";
+import * as WORLD from "./world.js?v=2026.12.14-3";
+import { createWorldMap } from "./worldmap.js?v=2026.12.14-3";
+import { SPECIES } from "./species.js?v=2026.12.14-3";
+import { initFriends } from "./friends.js?v=2026.12.14-3";
+import { initProgress } from "./progress.js?v=2026.12.14-3";
+import { haptic, hapticsSupported, hapticLevel, setHapticLevel } from "./haptics.js?v=2026.12.14-3";
+import { captureWasmMemory, createGbaMemory } from "./gbamem.js?v=2026.12.14-3";
+import { patchShinyOdds, createShinyWatch, SHINY_ODDS } from "./shiny.js?v=2026.12.14-3";
+import { createTogether } from "./together.js?v=2026.12.14-3";
+import { applyPatch, patchKind, PatchError } from "./patch.js?v=2026.12.14-3";
+import { is7z, extract7z, ArchiveError } from "./sevenz.js?v=2026.12.14-3";
+import { readSkin, SkinView, SkinError, SYSTEM_NAMES } from "./skins.js?v=2026.12.14-3";
 
 captureWasmMemory(); // must run before the emulator starts, so the shiny alert can read the game
 
@@ -21,7 +22,7 @@ const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const BUTTONS = ["a", "b", "select", "start", "right", "left", "up", "down", "r", "l"];
 const GAMES = "/data/games/", SAVES = "/data/saves/", LINKDIR = "/data/link/";
-const VERSION = "2026.12.14-2";
+const VERSION = "2026.12.14-3";
 const PEER_PREFIX = "pocketlink-";
 // Optional self-hosted PeerJS server: ?peerserver=host:port (used for testing). Default is the free PeerJS cloud.
 const PEER_OPTS = (() => {
@@ -124,6 +125,10 @@ async function boot() {
   refreshLists();
   $("#ver").textContent = "v" + VERSION;
   friends = initFriends(friendDeps());
+  progress = initProgress({
+    $, toast, show, RELAY, SAVES, UB, SPECIES, DSS, dsGames, dsSaves, base, pretty, identify, allGames, isDS, exists, readFile, sync, refreshLists, ubSpeciesNames,
+    M: () => M, mode: () => mode, session: () => session,
+  });
   together = createTogether({ getBus: () => gmem?.get() || null, net: friends.net, $, onNear: showNear });
   window.__pl = { get wm() { return wm; }, get friends() { return friends; }, M, get mode() { return mode; }, startLocalLink, startSingle, startDS, quit, DSS, get shinyWatch() { return shinyWatch; }, get gmem() { return gmem; }, get together() { return together; } }; // handy for debugging
 }
@@ -614,6 +619,7 @@ $("#romInput").onchange = async (e) => {
       const meta = await DSS.putGame(name, bytes);
       bytes = null;
       dsGames.set(name, meta); idCache.delete(name);
+      if (await progress?.adopt(name).catch(() => false)) dsSaves.add(name);
       refreshLists();
       return warnIfDamaged(name, "Added " + pretty(name));
     }
@@ -621,8 +627,9 @@ $("#romInput").onchange = async (e) => {
     idCache.delete(name); mixedReady.delete(name);
     M.FS.writeFile(GAMES + name, bytes);
     await sync(true);
+    const adopted = await progress?.adopt(name).catch(() => false);
     refreshLists();
-    toast("Added " + pretty(name), 3000);
+    toast("Added " + pretty(name) + (adopted ? ", with the save from your other device" : ""), 3000);
   } catch (err) {
     console.error(err);
     input.value = "";
@@ -1430,7 +1437,7 @@ $("#linkStartBtn").onclick = () => startLocalLink({
 $$("[data-back]").forEach((b) => (b.onclick = () => { netClose(); show("home"); }));
 
 // ---------- friends (friends.js) ----------
-let friends = null;
+let friends = null, progress = null;
 // Kanto/Hoenn games that have a save: these can trade and battle over the link cable
 function gbaRegionsWithSave() {
   const games = allGames(), out = [];
@@ -1596,6 +1603,7 @@ const ubTrade = {
 };
 const b64 = (u8) => btoa(String.fromCharCode(...u8));
 const unb64 = (s) => { const t = atob(String(s || "")); const u = new Uint8Array(t.length); for (let i = 0; i < t.length; i++) u[i] = t.charCodeAt(i); return u.length === 100 ? u : new Uint8Array(0); };
+$("#progressBtn").onclick = () => { if (!progress) return toast("Still starting up. Try again in a moment."); progress.open(); };
 $("#friendsBtn").onclick = () => { if (!friends) return toast("Still starting up. Try again in a moment."); friends.open(); };
 
 // ---------- online link (PeerJS / WebRTC) ----------

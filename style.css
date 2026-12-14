@@ -671,3 +671,15 @@ button.fpmon:active{background:#eeeef4}
 .fcrow i{font-style:normal;color:#888;font-size:14px}
 .fcrow em{grid-column:2/-1;font-style:normal;font-size:14px;color:#787878}
 .fcrow em.good{color:#2f8f2f}.fcrow em.bad{color:#c83818}
+/* Your progress */
+.progbtn .progicon{flex:0 0 40px;height:40px;display:grid;place-items:center;border:3px solid #283028;border-radius:50%;background:#58b0f8;color:#fff;font:700 22px/1 system-ui,sans-serif}
+#progress .steps{margin:6px 0 8px 1.2em;padding:0;font-size:15px;line-height:1.35}
+#progress .h2gap{margin-top:18px}
+.dresult{margin-top:10px;padding:10px 12px;border:2px dashed rgba(40,48,40,.35);border-radius:10px;display:grid;gap:6px}
+.dresult b{font-size:16px}
+.dresult .drow{display:flex;align-items:center;gap:8px;font-size:15px}
+.dresult select{flex:1;min-width:0;font-size:15px;padding:6px;border-radius:8px}
+.dresult .btn{justify-self:start}
+.movecode{font:400 34px/1.1 var(--crtfont);letter-spacing:.12em;color:#c83818;text-align:center;padding:6px 0;user-select:all;-webkit-user-select:all}
+.movein{margin-top:6px}
+.movein input{font:400 24px/1 var(--crtfont);letter-spacing:.1em}
