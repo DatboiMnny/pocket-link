@@ -1,19 +1,19 @@
 // Pocket Link: a GBA player with link cable support, built on mGBA's WebAssembly core.
 // Game files are chosen by the user and stay in this browser's storage (IndexedDB). Nothing is uploaded.
 import mGBA from "./vendor/mgba/mgba.wrapper.js";
-import { applyMix } from "./mix.js?v=2026.12.14-1";
-import * as DSS from "./ds-store.js?v=2026.12.14-1";
-import * as WORLD from "./world.js?v=2026.12.14-1";
-import { createWorldMap } from "./worldmap.js?v=2026.12.14-1";
-import { SPECIES } from "./species.js?v=2026.12.14-1";
-import { initFriends } from "./friends.js?v=2026.12.14-1";
-import { haptic, hapticsSupported, hapticLevel, setHapticLevel } from "./haptics.js?v=2026.12.14-1";
-import { captureWasmMemory, createGbaMemory } from "./gbamem.js?v=2026.12.14-1";
-import { patchShinyOdds, createShinyWatch, SHINY_ODDS } from "./shiny.js?v=2026.12.14-1";
-import { createTogether } from "./together.js?v=2026.12.14-1";
-import { applyPatch, patchKind, PatchError } from "./patch.js?v=2026.12.14-1";
-import { is7z, extract7z, ArchiveError } from "./sevenz.js?v=2026.12.14-1";
-import { readSkin, SkinView, SkinError, SYSTEM_NAMES } from "./skins.js?v=2026.12.14-1";
+import { applyMix } from "./mix.js?v=2026.12.14-2";
+import * as DSS from "./ds-store.js?v=2026.12.14-2";
+import * as WORLD from "./world.js?v=2026.12.14-2";
+import { createWorldMap } from "./worldmap.js?v=2026.12.14-2";
+import { SPECIES } from "./species.js?v=2026.12.14-2";
+import { initFriends } from "./friends.js?v=2026.12.14-2";
+import { haptic, hapticsSupported, hapticLevel, setHapticLevel } from "./haptics.js?v=2026.12.14-2";
+import { captureWasmMemory, createGbaMemory } from "./gbamem.js?v=2026.12.14-2";
+import { patchShinyOdds, createShinyWatch, SHINY_ODDS } from "./shiny.js?v=2026.12.14-2";
+import { createTogether } from "./together.js?v=2026.12.14-2";
+import { applyPatch, patchKind, PatchError } from "./patch.js?v=2026.12.14-2";
+import { is7z, extract7z, ArchiveError } from "./sevenz.js?v=2026.12.14-2";
+import { readSkin, SkinView, SkinError, SYSTEM_NAMES } from "./skins.js?v=2026.12.14-2";
 
 captureWasmMemory(); // must run before the emulator starts, so the shiny alert can read the game
 
@@ -21,7 +21,7 @@ const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const BUTTONS = ["a", "b", "select", "start", "right", "left", "up", "down", "r", "l"];
 const GAMES = "/data/games/", SAVES = "/data/saves/", LINKDIR = "/data/link/";
-const VERSION = "2026.12.14-1";
+const VERSION = "2026.12.14-2";
 const PEER_PREFIX = "pocketlink-";
 // Optional self-hosted PeerJS server: ?peerserver=host:port (used for testing). Default is the free PeerJS cloud.
 const PEER_OPTS = (() => {
@@ -1471,6 +1471,7 @@ function friendDeps() {
     cancelHost() { netClose(); hostState = null; },
     onLinkStatus(fn) { linkStatusHook = fn; },
     onTogether: (code, name, m) => together?.onMessage(code, name, m),
+    ubTrade,
     badge(t) { $("#friendsBadge").textContent = t; $("#friendsBadge").hidden = !t; },
     haptic,
     inGame: () => !!mode,
@@ -1506,7 +1507,7 @@ function friendDeps() {
             if (bus) { bus.refresh(); const live = WORLD.readLiveParty((a) => bus.b8(a), fam, lookup, max); if (live?.length) party = live; }
           } catch (e) { console.warn("live party", e); }
         }
-        if (p) out.push({ game: pretty(g), ...p, mixed: !ub && mixOn, fan: ub, now, party: party || [] });
+        if (p) out.push({ game: pretty(g), ...p, mixed: !ub && mixOn, fan: ub, now, party: (party || []).map((m) => battleInfo(g, m)) });
       }
       return out;
     },
@@ -1520,6 +1521,81 @@ function ubSpeciesNames() {
   try { ubNames = WORLD.romSpeciesNames(M.FS.readFile(GAMES + UB)); } catch { ubNames = null; }
   return ubNames;
 }
+// Types and move power/type for comparing teams, read once from each game file and kept small.
+const gameTables = new Map();
+function tablesFor(g) {
+  if (gameTables.has(g)) return gameTables.get(g);
+  let t = null;
+  try {
+    const rom = M.FS.readFile(GAMES + g), gd = WORLD.romGameData(rom);
+    if (gd) {
+      const NS = 1400, NM = 1000, types = new Uint8Array(NS * 2), moves = new Uint8Array(NM * 2);
+      for (let i = 0; i < NS; i++) { const ty = gd.types(i); if (ty) { types[i * 2] = ty[0]; types[i * 2 + 1] = ty[1]; } }
+      if (gd.move) for (let i = 0; i < NM; i++) { const mv = gd.move(i); if (mv) { moves[i * 2] = mv.power; moves[i * 2 + 1] = mv.type; } }
+      t = { types, moves, NS, NM, hasMoves: !!gd.move };
+    }
+  } catch (e) { console.warn("tables", e); }
+  gameTables.set(g, t);
+  return t;
+}
+// what friends get for each party Pokémon: name, level, and what a team comparison needs
+function battleInfo(g, m) {
+  const out = { species: m.species, name: m.name, nick: m.nick, level: m.level, egg: m.egg, shiny: m.shiny };
+  if (m.stats?.hp) out.st = [m.stats.hp, m.stats.atk, m.stats.def, m.stats.spe, m.stats.spa, m.stats.spd];
+  const t = tablesFor(g);
+  if (t && m.species < t.NS) out.ty = [t.types[m.species * 2], t.types[m.species * 2 + 1]];
+  if (t?.hasMoves && m.moves?.length) out.mv = m.moves.filter((id) => id < t.NM).map((id) => [t.moves[id * 2], t.moves[id * 2 + 1]]);
+  return out;
+}
+
+// ---------- Unbound trades ----------
+// Unbound has no link cable trading, so Pocket Link swaps the two Pokémon in the two saves.
+// Each side checks its own save, keeps a backup, and can put the backup back if the other side fails.
+const UB_SAV = SAVES + base(UB) + ".sav", UB_BACKUPS = SAVES + "backup/";
+const ubTrade = {
+  // why trading can't happen right now (or "" if it can)
+  blocked() {
+    if (!exists(GAMES + UB) || !exists(UB_SAV)) return "You need Pokémon Unbound with a save on this phone.";
+    if (mode === "single" && session?.game === UB) return "Save in Unbound and quit to the home screen first.";
+    if (mode) return "Quit your game first.";
+    return "";
+  },
+  party() {
+    const names = ubSpeciesNames(), raw = WORLD.readPartyRaw(M.FS.readFile(UB_SAV), "frlg") || [];
+    return raw.map((r, slot) => {
+      const m = WORLD.monFromRaw(r, names ? names.name : SPECIES, names ? names.max : 411);
+      return m && { ...battleInfo(UB, m), slot, pid: m.pid, raw: b64(r) };
+    }).filter(Boolean);
+  },
+  // put `raw` (their Pokémon) where our Pokémon `pid` is; returns a token to undo it
+  apply(slot, pid, raw) {
+    const why = this.blocked();
+    if (why) throw new WORLD.SaveEditError(why);
+    const sav = M.FS.readFile(UB_SAV), now = WORLD.readPartyRaw(sav, "frlg");
+    const cur = now?.[slot] && WORLD.monFromRaw(now[slot], () => "x", 0xFFFF);
+    if (!cur || cur.pid !== pid) throw new WORLD.SaveEditError("That Pokémon isn't in your party anymore.");
+    const mon = unb64(raw);
+    if (!WORLD.monFromRaw(mon, () => "x", 0xFFFF)) throw new WORLD.SaveEditError("Your friend's Pokémon data isn't valid.");
+    try { M.FS.mkdir(UB_BACKUPS.slice(0, -1)); } catch {}
+    const backup = UB_BACKUPS + "before-trade-" + Date.now() + ".sav";
+    M.FS.writeFile(backup, sav);
+    // keep the five newest backups
+    try { const old = M.FS.readdir(UB_BACKUPS).filter((f) => f.endsWith(".sav")).sort(); for (const f of old.slice(0, -5)) M.FS.unlink(UB_BACKUPS + f); } catch {}
+    const out = WORLD.writePartyMon(new Uint8Array(sav), "frlg", slot, mon);
+    M.FS.writeFile(UB_SAV, out);
+    sync(true);
+    return backup;
+  },
+  undo(backup) {
+    try { M.FS.writeFile(UB_SAV, M.FS.readFile(backup)); sync(true); return true; } catch { return false; }
+  },
+  monInfo(raw) {
+    const names = ubSpeciesNames(), m = WORLD.monFromRaw(unb64(raw), names ? names.name : SPECIES, names ? names.max : 411);
+    return m && battleInfo(UB, m);
+  },
+};
+const b64 = (u8) => btoa(String.fromCharCode(...u8));
+const unb64 = (s) => { const t = atob(String(s || "")); const u = new Uint8Array(t.length); for (let i = 0; i < t.length; i++) u[i] = t.charCodeAt(i); return u.length === 100 ? u : new Uint8Array(0); };
 $("#friendsBtn").onclick = () => { if (!friends) return toast("Still starting up. Try again in a moment."); friends.open(); };
 
 // ---------- online link (PeerJS / WebRTC) ----------

@@ -1,3 +1,4 @@
+import { compareTeams, typeName } from "./compare.js?v=2026.12.14-2";
 // Friends: friend codes, who's online, shared teams, and trade/battle invites.
 // There's no server of our own. While the app is open it listens on a PeerJS id made from
 // your friend code, and talks to friends directly over WebRTC data channels.
@@ -28,7 +29,7 @@ export function initFriends(D) {
   const friend = (code) => data.friends.find((f) => f.code === code);
 
   // ---------- presence ----------
-  let fpeer = null, starting = null, pollTimer = 0, peerState = "off", dupTries = 0, retries = 0;
+  let fpeer = null, starting = null, pollTimer = 0, peerState = "off", dupTries = 0, retries = 0, relayOkAt = 0;
   const conns = new Map(); // code -> open DataConnection
   const requests = new Map(Object.entries(data.requests)); // code -> { name, hello } (people who added you)
   const saveRequests = () => { data.requests = Object.fromEntries(requests); save(); };
@@ -152,6 +153,7 @@ export function initFriends(D) {
       return;
     }
     if (!f) return; // everything else only from friends
+    if (m.t === "ut") { onUbTrade(f, m); return; }
     if (m.t === "where" || m.t === "look" || m.t === "needlook") { if (data.together !== false) D.onTogether?.(code, f.name, m); return; }
     if (m.t === "invite") {
       const kind = m.kind === "battle" ? "battle" : "trade", region = String(m.region || ""), room = clean(m.room).slice(0, 6);
@@ -192,7 +194,13 @@ export function initFriends(D) {
   function safeMon(x) {
     if (!x || typeof x !== "object") return null;
     const level = Math.max(1, Math.min(100, x.level | 0));
-    return { name: String(x.name || "?").slice(0, 14), nick: String(x.nick || "").slice(0, 10), level, shiny: !!x.shiny, egg: !!x.egg, species: x.species | 0 };
+    const m = { name: String(x.name || "?").slice(0, 14), nick: String(x.nick || "").slice(0, 10), level, shiny: !!x.shiny, egg: !!x.egg, species: x.species | 0 };
+    const nums = (a, n, max) => Array.isArray(a) && a.length === n && a.every((v) => Number.isFinite(+v)) ? a.map((v) => Math.max(0, Math.min(max, Math.floor(+v)))) : null;
+    const st = nums(x.st, 6, 999), ty = nums(x.ty, 2, 31);
+    if (st) m.st = st;
+    if (ty) m.ty = ty;
+    if (Array.isArray(x.mv)) m.mv = x.mv.slice(0, 4).map((v) => nums(v, 2, 255)).filter(Boolean);
+    return m;
   }
   function safeProgress(x) {
     if (!x || typeof x !== "object") return null;
@@ -258,12 +266,170 @@ export function initFriends(D) {
     } else waitingText(t);
   });
 
+  // ---------- Unbound trades ----------
+  // 1. you offer one of your Pokémon  2. your friend picks one of theirs  3. you say yes
+  // 4. your save gets theirs, then theirs gets yours. If their side fails, yours is put back from the backup.
+  let ut = null; // the trade in progress: { id, code, role: "from"|"to", mine, theirs, backup }
+  const monText = (m) => m.egg ? "an Egg" : `${m.nick && m.nick.toUpperCase() !== String(m.name).toUpperCase() ? m.nick + " the " : ""}${m.name} (Lv. ${m.level})`;
+  function pickMon(title, text, list, onPick, noLabel = "Cancel", onNo = () => {}) {
+    const box = el("div", "fpick");
+    for (const m of list) {
+      const b = el("button", "fpmon big" + (m.shiny ? " shiny" : ""));
+      b.append(monIcon(m), el("span", "", m.egg ? "Egg" : m.nick && m.nick.toUpperCase() !== String(m.name).toUpperCase() ? `${m.nick} (${m.name})` : m.name), el("i", "", m.egg ? "" : "Lv" + m.level));
+      b.onclick = () => { closePopup(); onPick(m); };
+      box.append(b);
+    }
+    popup({ title, text, body: box, options: [[noLabel, onNo]] });
+  }
+  function ubOffer(f) {
+    const why = D.ubTrade.blocked();
+    if (why) return toast(why, 4000);
+    if (ut) return toast("You're already in the middle of a trade", 3000);
+    let party; try { party = D.ubTrade.party(); } catch (e) { return toast("Couldn't read your Unbound save", 4000); }
+    if (!party.length) return toast("Your Unbound party is empty", 3000);
+    pickMon(`Trade with ${f.name}`, "Pick the Pokémon you'll offer. Then they pick one of theirs.", party, (m) => {
+      if (D.ubTrade.blocked()) return toast(D.ubTrade.blocked(), 4000);
+      const id = Math.random().toString(36).slice(2, 10);
+      ut = { id, code: f.code, role: "from", mine: m, at: Date.now() };
+      tell(f.code, { t: "ut", s: "offer", id, mon: strip(m), raw: m.raw });
+      waiting(`Offered ${monText(m)}. Waiting for ${f.name} to pick one of theirs…`);
+      $("#fWait .wm-h").textContent = "Unbound trade";
+    });
+  }
+  const strip = (m) => { const { raw, slot, pid, ...rest } = m; return rest; };
+  function onUbTrade(f, m) {
+    const id = String(m.id || "").slice(0, 12);
+    if (m.s === "offer") {
+      if (ut) return tell(f.code, { t: "ut", s: "busy", id });
+      const theirs = D.ubTrade.monInfo(m.raw);
+      if (!theirs) return;
+      vibrate();
+      const why = D.ubTrade.blocked();
+      if (why) { popup({ title: "Unbound trade", text: `${f.name} wants to trade ${monText(theirs)}, but: ${why}`, options: [["OK", () => tell(f.code, { t: "ut", s: "no", id, why })]] }); return; }
+      let party; try { party = D.ubTrade.party(); } catch { party = []; }
+      ut = { id, code: f.code, role: "to", theirs, theirsRaw: m.raw, at: Date.now() };
+      pickMon(`${f.name} offers ${monText(theirs)}`, "Pick one of yours to trade for it.", party, (mine) => {
+        if (!ut || ut.id !== id) return;
+        if (D.ubTrade.blocked()) { toast(D.ubTrade.blocked(), 4000); tell(f.code, { t: "ut", s: "no", id }); ut = null; return; }
+        ut.mine = mine;
+        tell(f.code, { t: "ut", s: "counter", id, mon: strip(mine), raw: mine.raw });
+        waiting(`You offered ${monText(mine)}. Waiting for ${f.name} to say yes…`);
+        $("#fWait .wm-h").textContent = "Unbound trade";
+      }, "No thanks", () => { tell(f.code, { t: "ut", s: "no", id }); ut = null; });
+      return;
+    }
+    if (!ut || ut.id !== id || ut.code !== f.code) return;
+    if (m.s === "no" || m.s === "busy") {
+      closeWaiting(); closePopup();
+      toast(m.s === "busy" ? `${f.name} is busy with another trade` : `${f.name} said no${m.why ? ": " + String(m.why).slice(0, 80) : ""}`, 4000);
+      ut = null; return;
+    }
+    if (m.s === "counter" && ut.role === "from") {
+      const theirs = D.ubTrade.monInfo(m.raw);
+      if (!theirs) return;
+      closeWaiting();
+      ut.theirsRaw = m.raw; ut.theirs = theirs;
+      popup({ title: "Trade?", mon: theirs, text: `${f.name} offers ${monText(theirs)} for your ${monText(ut.mine)}. Trade?`, options: [
+        ["Trade!", () => {
+          if (!ut || ut.id !== id) return;
+          try { ut.backup = D.ubTrade.apply(ut.mine.slot, ut.mine.pid, ut.theirsRaw); }
+          catch (e) { toast("Couldn't trade: " + (e?.message || e), 5000); tell(f.code, { t: "ut", s: "no", id, why: "the trade couldn't be saved on their side" }); ut = null; return; }
+          tell(f.code, { t: "ut", s: "ok", id });
+          waiting(`Sending ${monText(ut.mine)} to ${f.name}…`); $("#fWait .wm-h").textContent = "Unbound trade";
+          // if their side never answers, keep the trade but say so
+          const myId = id;
+          setTimeout(() => { if (ut?.id === myId) { closeWaiting(); toast(`${f.name} didn't confirm. You have ${ut.theirs.name}; check with them that they got yours.`, 6000); ut = null; } }, 120000);
+        }, "primary"],
+        ["No", () => { tell(f.code, { t: "ut", s: "no", id }); ut = null; }],
+      ] });
+      return;
+    }
+    if (m.s === "ok" && ut.role === "to") {
+      closeWaiting();
+      try { D.ubTrade.apply(ut.mine.slot, ut.mine.pid, ut.theirsRaw); }
+      catch (e) { tell(f.code, { t: "ut", s: "fail", id }); toast("The trade couldn't be saved: " + (e?.message || e), 6000); ut = null; return; }
+      tell(f.code, { t: "ut", s: "done", id });
+      haptic("ok");
+      popup({ title: "Traded!", mon: ut.theirs, text: `You sent ${monText(ut.mine)} and got ${monText(ut.theirs)}. It's in your party next time you load Unbound.`, options: [["Great!", () => {}]] });
+      ut = null; return;
+    }
+    if (m.s === "done" && ut.role === "from") {
+      closeWaiting(); haptic("ok");
+      popup({ title: "Traded!", mon: ut.theirs, text: `You sent ${monText(ut.mine)} and got ${monText(ut.theirs)}. It's in your party next time you load Unbound.`, options: [["Great!", () => {}]] });
+      ut = null; return;
+    }
+    if (m.s === "fail" && ut.role === "from") {
+      closeWaiting();
+      const back = ut.backup && D.ubTrade.undo(ut.backup);
+      toast(back ? `${f.name}'s side couldn't be saved, so the trade was undone. You still have ${ut.mine.name}.` : `${f.name}'s side couldn't be saved.`, 6000);
+      ut = null;
+    }
+  }
+  const haptic = (k) => D.haptic?.(k);
+
+  // ---------- compare teams ----------
+  function compareWith(f) {
+    const mineGames = (() => { try { return (D.progress?.() || []).filter((g) => g.party?.some((m) => m.st)); } catch { return []; } })();
+    const theirGames = (f.progress || []).filter((g) => g.party?.some((m) => m.st));
+    if (!mineGames.length) return toast("Play a Pokémon GBA game and save, so your team can be compared", 4000);
+    if (!theirGames.length) return toast(`${f.name} hasn't shared a team yet`, 3000);
+    // same game if you both have it (Unbound with Unbound), else what you're each playing
+    const pick = (list) => list.find((g) => g.now) || list[0];
+    let mi = mineGames.indexOf(mineGames.find((g) => theirGames.some((t) => t.game === g.game)) || pick(mineGames));
+    let ti = theirGames.indexOf(theirGames.find((t) => t.game === mineGames[mi].game) || pick(theirGames));
+    const box = el("div", "fcmp");
+    const draw = () => {
+      const a = mineGames[mi], b = theirGames[ti];
+      const res = compareTeams(a.party, b.party, { split: !!a.fan, splitTheirs: !!b.fan });
+      box.replaceChildren();
+      if (mineGames.length > 1 || theirGames.length > 1) {
+        const sel = (list, i, on) => { const s = el("select"); list.forEach((g, k) => { const o = el("option", "", g.game); o.value = k; s.append(o); }); s.value = i; s.onchange = () => on(+s.value); return s; };
+        const row = el("div", "fcmpsel");
+        row.append(sel(mineGames, mi, (v) => { mi = v; draw(); }), el("span", "", "vs"), sel(theirGames, ti, (v) => { ti = v; draw(); }));
+        box.append(row);
+      }
+      if (!res) { box.append(el("p", "fnote", "Not enough to compare yet.")); return; }
+      const pct = Math.round(res.share * 100);
+      const verdict = pct >= 60 ? "Your team looks stronger" : pct <= 40 ? `${f.name}'s team looks stronger` : "Pretty even";
+      box.append(el("b", "fverdict", verdict));
+      const bar = el("div", "fbar"); const fill = el("i"); fill.style.width = pct + "%"; bar.append(fill, el("span", "", `You ${pct}% · ${100 - pct}% ${f.name}`)); box.append(bar);
+      box.append(el("p", "fnote", `Every one-on-one: your team wins ${fmt(res.wins)} of ${res.games}.`));
+      const side = (title, rows) => {
+        const c = el("div", "fside"); c.append(el("b", "", title));
+        for (const r of rows) {
+          const line = el("div", "fcrow");
+          line.append(monIcon(r.m), el("span", "", r.m.name), el("i", "", "Lv" + r.m.level));
+          const ty = (r.m.ty || []).filter((t, k, a) => a.indexOf(t) === k).map(typeName).filter(Boolean).join("/");
+          if (ty) line.title = ty;
+          const w = el("em", r.wins / r.of >= 0.6 ? "good" : r.wins / r.of <= 0.4 ? "bad" : "", `beats ${fmt(r.wins)}/${r.of}`);
+          line.append(w); c.append(line);
+        }
+        return c;
+      };
+      const cols = el("div", "fcols");
+      cols.append(side("You", res.mine), side(f.name, res.theirs));
+      box.append(cols);
+      // the standouts
+      const top = [...res.mine].sort((x, y) => y.wins - x.wins)[0], danger = [...res.theirs].sort((x, y) => y.wins - x.wins)[0];
+      const tips = [];
+      if (top && top.wins / top.of >= 0.5) tips.push(`Your best: ${top.m.name}`);
+      if (danger && danger.wins / danger.of >= 0.5) tips.push(`Watch out for their ${danger.m.name}`);
+      if (tips.length) box.append(el("p", "fnote", tips.join(" · ")));
+      box.append(el("p", "fnote", "An estimate from levels, stats, types and moves (no abilities, items or switching)."));
+    };
+    draw();
+    popup({ title: `You vs ${f.name}`, body: box, options: [["Close", () => {}]] });
+  }
+  const fmt = (n) => Number.isInteger(n) ? String(n) : n.toFixed(1);
+
   // ---------- UI: popups in the games' text-box style ----------
   let popResolve = null;
-  function popup({ title, text, options, mon }) {
+  function popup({ title, text, options, mon, body }) {
     const box = $("#fPop");
     box.querySelector(".wm-h").textContent = title;
-    box.querySelector(".wm-say").textContent = text;
+    box.querySelector(".wm-say").textContent = text || "";
+    box.querySelector(".wm-say").hidden = !text;
+    box.querySelector(".fpbody").replaceChildren(...(body ? [body] : []));
     const ic = box.querySelector(".fmon");
     ic.hidden = !mon; if (mon) ic.replaceChildren(monIcon(mon));
     const row = box.querySelector(".wm-btns"); row.innerHTML = "";
@@ -274,11 +440,12 @@ export function initFriends(D) {
     }
     box.hidden = false; box.classList.remove("in"); void box.offsetWidth; box.classList.add("in");
   }
-  function closePopup() { $("#fPop").hidden = true; }
+  function closePopup() { $("#fPop").hidden = true; $("#fPop .fpbody").replaceChildren(); }
   function waiting(text) { const w = $("#fWait"); w.hidden = false; waitingText(text); }
   function waitingText(t) { $("#fWait .wm-say").textContent = t; }
   function closeWaiting() { $("#fWait").hidden = true; }
   $("#fWaitCancel").onclick = () => {
+    if (ut) { tell(ut.code, { t: "ut", s: "no", id: ut.id }); ut = null; closeWaiting(); return; }
     if (pending) tell(pending.code, { t: "cancel" });
     pending = null; D.cancelHost(); closeWaiting();
   };
@@ -337,11 +504,12 @@ export function initFriends(D) {
   }
   function render() {
     if (!$("#friends")) return;
-    const m = me(), dot = { online: "on", connecting: "wait", error: "off", off: "off", dup: "wait" }[peerState];
+    const m = me(), viaRelay = peerState !== "online" && Date.now() - relayOkAt < 60000; // the mailbox works even when direct links don't
+    const dot = viaRelay ? "on" : { online: "on", connecting: "wait", error: "off", off: "off", dup: "wait" }[peerState];
     $("#fName").textContent = m.name.toUpperCase();
     $("#fCode").textContent = data.me.code.replace(/(....)(....)/, "$1 $2");
     $("#fState").className = "fdot " + dot;
-    $("#fStateText").textContent = { online: "Online", connecting: "Connecting…", error: "Offline", off: "Offline", dup: "Reconnecting…" }[peerState];
+    $("#fStateText").textContent = viaRelay ? "Online" : { online: "Online", connecting: "Connecting…", error: "Offline", off: "Offline", dup: "Reconnecting…" }[peerState];
     $("#fShare").checked = !!data.share;
     $("#fActivity").checked = !!data.activity;
     // requests
@@ -388,6 +556,11 @@ export function initFriends(D) {
         const mk = (label, fn, cls = "") => { const b = el("button", "wm-opt fsm " + cls, label); b.onclick = fn; return b; };
         const tr = mk("Trade", () => invite(f.code, "trade"), "primary"), bt = mk("Battle", () => invite(f.code, "battle"), "primary");
         tr.disabled = bt.disabled = !on;
+        tr.title = bt.title = "Link cable trade or battle (FireRed, LeafGreen, Ruby, Sapphire, Emerald)";
+        const row2 = el("div", "fbtns");
+        if (games.some((g) => g.party?.some((m) => m.st))) row2.append(mk("Compare teams", () => compareWith(f)));
+        if (games.some((g) => g.fan && /Unbound/.test(g.game))) { const u = mk("Unbound trade", () => ubOffer(f), "primary"); u.disabled = !on; row2.append(u); }
+        if (row2.children.length) body.append(row2);
         row.append(tr, bt, mk("Remove", () => popup({ title: "Remove friend", text: `Remove ${f.name} from your friends?`, options: [["Remove", () => { data.friends = data.friends.filter((x) => x.code !== f.code); openCards.delete(f.code); try { conns.get(f.code)?.close(); } catch {} conns.delete(f.code); save(); render(); }, "primary"], ["Keep", () => {}]] }), "fremove"));
         body.append(row);
         li.append(body);
@@ -495,9 +668,19 @@ export function initFriends(D) {
   }
   async function relayPost(t, m) {
     if (!RELAY) return false;
-    let body = JSON.stringify({ ...m, from: data.me.code, v: 2 });
-    // the relay takes up to 4 KB as a message: drop the party, then the progress, if it's too long
-    if (body.length > 3800 && m.progress) body = JSON.stringify({ ...m, progress: m.progress.map((g) => ({ ...g, party: [] })), from: data.me.code, v: 2 });
+    // the relay takes up to 4 KB as a message. If it's too long, trim in steps: moves of games you're not
+    // playing, then all moves, then parties of games you're not playing, then all parties, then progress.
+    const mk = (prog) => JSON.stringify({ ...m, ...(prog ? { progress: prog } : {}), from: data.me.code, v: 2 });
+    let body = mk();
+    if (body.length > 3800 && m.progress) {
+      const steps = [
+        (g) => g.now ? g : { ...g, party: g.party.map(({ mv, ...x }) => x) },
+        (g) => ({ ...g, party: g.party.map(({ mv, ...x }) => x) }),
+        (g) => g.now ? { ...g, party: g.party.map(({ mv, ...x }) => x) } : { ...g, party: [] },
+        (g) => ({ ...g, party: [] }),
+      ];
+      for (const st of steps) { body = mk(m.progress.map((g) => st({ ...g, party: g.party || [] }))); if (body.length <= 3800) break; }
+    }
     if (body.length > 3800) body = JSON.stringify({ ...m, progress: [], team: null, from: data.me.code, v: 2 });
     try { const r = await fetch(RELAY + "/" + (await topic(...t)), { method: "POST", body, keepalive: body.length < 60000 }); return r.ok; } catch { return false; }
   }
@@ -533,6 +716,8 @@ export function initFriends(D) {
       const topics = [mine, ...boards.keys()].join(",");
       const r = await fetch(`${RELAY}/${topics}/json?poll=1&since=${relaySince ? relaySince - 5 : "12h"}`, { cache: "no-store" });
       if (!r.ok) return;
+      if (Date.now() - relayOkAt > 60000) setTimeout(render, 0);
+      relayOkAt = Date.now();
       const lines = (await r.text()).split("\n").filter(Boolean);
       let changed = false;
       for (const line of lines) {
@@ -571,7 +756,8 @@ export function initFriends(D) {
     if (!f) return false;
     // invites and their answers are only good for a couple of minutes
     if ((m.t === "invite" || m.t === "reply" || m.t === "cancel") && Date.now() - at > 120000) return false;
-    if (["invite", "reply", "cancel", "show"].includes(m.t)) onData(code, null, m);
+    if (m.t === "ut" && Date.now() - at > 600000) return false; // trade messages are good for 10 minutes
+    if (["invite", "reply", "cancel", "show", "ut"].includes(m.t)) onData(code, null, m);
     return false;
   }
   function onStatus(code, m, at) {

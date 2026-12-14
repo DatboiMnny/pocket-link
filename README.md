@@ -60,6 +60,15 @@ The **Play Pokémon Unbound** button on the home screen sets up the fan-made Fir
 - Unbound uses the cartridge clock for day and night and daily events. FireRed carts have none and Unbound keeps FireRed's game code, so while Unbound loads, the app tells mGBA to add a clock (`[override.BPRE] hardware=1` in mGBA's config), and removes that for other games.
 - To update Unbound, remove "Pokémon Unbound" in Games, saves & settings (the save stays) and build it again with the new patch.
 
+### Unbound trades and team comparison
+- **Unbound trade** (on a friend's card, when you both have Pokémon Unbound): Unbound has no link cable trading, so Pocket Link swaps the two Pokémon in your saves.
+  1. You offer one of your party, and your friend picks one of theirs.
+  2. You say yes.
+  3. Your save gets theirs, then theirs gets yours.
+- Both of you need to save in Unbound and quit to the home screen first, because a running game would overwrite the trade. Each phone keeps a backup of its save from before the trade (the last five). If the other side fails, yours is put back. The Pokémon you get is in your party next time you load Unbound.
+- Unbound marks its save sections with its own signature (0x01121999) and uses the whole 4,080 bytes of each sector, and Pocket Link handles both. The save writer finds each section's checksum length from the save itself and won't touch a save it doesn't recognise. This was checked on the real game: a traded save loads with "Continue" and the Pokémon is in the party.
+- **Compare teams** plays out every one-on-one matchup between your party and your friend's, in any GBA Pokémon game, including Unbound against Unbound. It uses each Pokémon's real stats from the save, its types and its moves' power and type, read from each game file, with the modern type chart (Fairy included). It shows who'd win more often and how each Pokémon does. It's an estimate: no abilities, held items, status moves or switching.
+
 ## Mixed regions
 On by default (switch under Your games). When FireRed, LeafGreen, Ruby, Sapphire or Emerald starts, the app rewrites the wild encounter tables of an in-memory copy so each Kanto game has both Kanto versions' wild Pokémon and each Hoenn game has all three Hoenn versions'. The game file and saves are never changed. Table data comes from the public pret decompilations (`mix/region-mix.json`, generator logic in `mix.js` comments). A few Emerald-only areas (e.g. Artisan Cave, Desert Underpass) have no Ruby/Sapphire equivalent, so Ditto, Smeargle, Wooper, Quagsire, Remoraid and Octillery still need Emerald or a trade.
 

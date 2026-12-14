@@ -8,7 +8,9 @@
 // bit is set in SaveBlock2.specialSaveWarpFlags. When you press Continue the game warps
 // you there and clears the bit itself.
 
-const SECTOR = 0x1000, DATA = 3968, SLOT = 14 * SECTOR, SIGNATURE = 0x08012025;
+const SECTOR = 0x1000, DATA = 3968, SLOT = 14 * SECTOR;
+// every section ends with a signature: 0x08012025 in Nintendo's games, 0x01121999 in Pokémon Unbound
+const SIGNATURES = [0x08012025, 0x01121999];
 
 // ---------- game families ----------
 // flags: offset of the flags array in SaveBlock1. sb2: checksummed size of SaveBlock2 (section 0).
@@ -132,7 +134,7 @@ export function readSave(bytes) {
     const sec = {}; let idx = -1, ok = true;
     for (let i = 0; i < 14; i++) {
       const o = s * SLOT + i * SECTOR;
-      if (u32(bytes, o + 0xFF8) !== SIGNATURE) { ok = false; break; }
+      if (!SIGNATURES.includes(u32(bytes, o + 0xFF8))) { ok = false; break; }
       const id = u16(bytes, o + 0xFF4);
       if (id > 13 || sec[id] !== undefined) { ok = false; break; }
       sec[id] = o;
@@ -235,7 +237,11 @@ function readMon(b, o, SPECIES, maxSpecies = 411) {
   const shiny = (((otid & 0xFFFF) ^ (otid >>> 16) ^ (pid & 0xFFFF) ^ (pid >>> 16)) & 0xFFFF) < 8;
   if (!species || species > maxSpecies) return null;
   const name = typeof SPECIES === "function" ? SPECIES(species) : SPECIES[species];
-  return { species, name: egg ? "Egg" : name || "Pokémon #" + species, level: b[o + 84], nick: egg ? "Egg" : decodeText(b, o + 8, 10), egg, shiny };
+  const ai = ORDER[pid % 24].indexOf("A"), w0 = word(ai, 0), w1 = word(ai, 4);
+  const moves = [w0 & 0xFFFF, w0 >>> 16, w1 & 0xFFFF, w1 >>> 16].filter(Boolean);
+  // party Pokémon also carry their battle stats (bytes 86-99)
+  const stats = { hp: u16(b, o + 88), atk: u16(b, o + 90), def: u16(b, o + 92), spe: u16(b, o + 94), spa: u16(b, o + 96), spd: u16(b, o + 98) };
+  return { species, name: egg ? "Egg" : name || "Pokémon #" + species, level: b[o + 84], nick: egg ? "Egg" : decodeText(b, o + 8, 10), egg, shiny, pid, stats, moves };
 }
 // The trainer on this save: { name, gender, id, party: [...] }
 export function readTrainer(bytes, gameName, SPECIES) {
@@ -324,4 +330,74 @@ export function romSpeciesNames(rom) {
   while (max < limit && /^[A-Z][^]{2,}$/.test(at(max + 1))) max++;
   const pretty = (n) => n.toLowerCase().replace(/(^|[\s-])\S/g, (c) => c.toUpperCase());
   return { name: (i) => (i > 0 && i <= max ? pretty(at(i)) || null : null), max };
+}
+
+// ---------- trading (writing a party Pokémon into a save) ----------
+const PARTY_OFF = { frlg: 0x34, rs: 0x234, e: 0x234 };
+// the raw 100 bytes of each party Pokémon in the save
+export function readPartyRaw(bytes, fam) {
+  const save = readSave(bytes);
+  if (!save || !FAM[fam]) return null;
+  const at = (off) => sb1(save, PARTY_OFF[fam] + off);
+  const count = Math.min(6, bytes[at(0)]), out = [];
+  for (let i = 0; i < count; i++) { const m = new Uint8Array(100); for (let j = 0; j < 100; j++) m[j] = bytes[at(4 + i * 100 + j)]; out.push(m); }
+  return out;
+}
+export const monFromRaw = (raw, names, maxSpecies) => readMon(raw, 0, names, maxSpecies);
+export class SaveEditError extends Error {}
+// Puts one Pokémon (100 bytes) into party slot `index` of the newest save, and fixes that section's checksum.
+// Changes `bytes` in place. Throws SaveEditError if anything doesn't look like it should.
+export function writePartyMon(bytes, fam, index, mon) {
+  const save = readSave(bytes);
+  if (!save || !FAM[fam]) throw new SaveEditError("That save couldn't be read.");
+  if (!(mon instanceof Uint8Array) || mon.length !== 100 || !readMon(mon, 0, () => "x", 0xFFFF)) throw new SaveEditError("That Pokémon's data isn't valid.");
+  const count = bytes[sb1(save, PARTY_OFF[fam])];
+  if (index < 0 || index >= count) throw new SaveEditError("That party slot is empty.");
+  const start = PARTY_OFF[fam] + 4 + index * 100;
+  // which sections the 100 bytes land in, and how far into each
+  const touched = new Map();
+  for (let j = 0; j < 100; j++) {
+    const off = start + j, sec = 1 + Math.floor(off / DATA), o = sb1(save, off);
+    touched.set(sec, Math.max(touched.get(sec) || 0, (off % DATA) + 1));
+  }
+  // each section's checksum covers its first N bytes. N differs between games (and fan games), so find
+  // the N that matches the stored checksum now: the smallest one that still covers what we change.
+  const sizes = new Map();
+  for (const [sec, end] of touched) {
+    const o = save.sec[sec], stored = u16(bytes, o + 0xFF6);
+    let sum = 0, n = 0;
+    // up to 0xFF0: Nintendo's games use 3968 bytes of each sector, Unbound uses all 4080
+    for (let k = 0; k < 0xFF0; k += 4) {
+      sum = (sum + u32(bytes, o + k)) >>> 0;
+      if (k + 4 >= end && (((sum >>> 16) + (sum & 0xFFFF)) & 0xFFFF) === stored) { n = k + 4; break; }
+    }
+    if (!n) throw new SaveEditError("This save's layout isn't one Pocket Link knows, so it won't change it.");
+    sizes.set(sec, n);
+  }
+  for (let j = 0; j < 100; j++) bytes[sb1(save, start + j)] = mon[j];
+  for (const [sec, n] of sizes) { const o = save.sec[sec]; put16(bytes, o + 0xFF6, checksum(bytes, o, n)); }
+  // read it back
+  const back = new Uint8Array(100); for (let j = 0; j < 100; j++) back[j] = bytes[sb1(save, start + j)];
+  if (back.some((v, j) => v !== mon[j]) || !readSave(bytes)) throw new SaveEditError("Writing the save didn't work.");
+  return bytes;
+}
+
+// ---------- game data from the cartridge (for comparing teams) ----------
+// Pokémon types come from the base stats table (28 bytes each: HP, Atk, Def, Spe, SpA, SpD, type 1, type 2, ...),
+// move power and type from the moves table (12 bytes each: effect, power, type, ...). FireRed, LeafGreen and
+// FireRed-based fan games point to them from 0x1BC and 0x1CC; Ruby/Sapphire/Emerald use fixed addresses.
+// Each is checked (Bulbasaur 45/49/49/45/65/65 Grass/Poison, Tackle) before it's trusted.
+export function romGameData(rom) {
+  if (!rom || rom.length < 0x400000) return null;
+  const okStats = (p) => p > 0 && p + 30 * 28 < rom.length && [45, 49, 49, 45, 65, 65, 12, 3].every((v, i) => rom[p + 28 + i] === v);
+  const okMoves = (p) => p > 0 && p + 40 * 12 < rom.length && rom[p + 33 * 12 + 2] === 0 && (rom[p + 33 * 12 + 1] === 35 || rom[p + 33 * 12 + 1] === 40) && rom[p + 33 * 12 + 4] === 35;
+  const ptr = (o) => u32(rom, o) - 0x08000000;
+  const code = String.fromCharCode(rom[0xAC], rom[0xAD], rom[0xAE]);
+  const known = { BPE: [0x3203CC, 0x31C898], AXV: [0x1FEC18, 0x1FB12C], AXP: [0x1FEBA8, 0x1FB0BC] }[code] || [];
+  const stats = [ptr(0x1BC), known[0]].find(okStats), moves = [ptr(0x1CC), known[1]].find(okMoves);
+  if (stats == null) return null;
+  return {
+    types: (sp) => { const o = stats + sp * 28; return o + 8 <= rom.length ? [rom[o + 6], rom[o + 7]] : null; },
+    move: moves == null ? null : (id) => { const o = moves + id * 12; return o + 12 <= rom.length ? { power: rom[o + 1], type: rom[o + 2] } : null; },
+  };
 }
