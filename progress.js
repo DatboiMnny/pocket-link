@@ -5,7 +5,7 @@
 // from a 12-letter code. The encrypted file goes to the public relay (ntfy.sh) as an attachment, under
 // a topic name also made from the code. The other device types the code, finds the file, and unpacks it.
 // The relay only ever sees encrypted bytes, and deletes them after a few hours. Game files never move.
-import * as WORLD from "./world.js?v=2026.12.14-6";
+import * as WORLD from "./world.js?v=2026.12.14-7";
 
 const A32 = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // no 0/O, 1/I
 const STATES = "/data/states/", SKINS = "/data/skins/";
@@ -350,11 +350,252 @@ export function initProgress(D) {
     } catch (e) { toast("Couldn't move it: " + (e?.message || e), 5000); }
   };
 
+  // ---------- sync between your devices (your GitHub account as storage) ----------
+  // Everything lives in one private gist on your GitHub account, each file encrypted (AES-GCM) with a key that
+  // only your devices have: GitHub sees scrambled text. Each device remembers what it last synced (a hash per
+  // file); a sync pulls what changed elsewhere, pushes what changed here, and asks when both changed.
+  // Game files never sync. A save goes to whichever file holds that game on each device (by cartridge ID).
+  const SYNC = "pl-sync", GH = D.GHAPI || "https://api.github.com", GIST_DESC = "Pocket Link sync (encrypted)";
+  const SYNC_KEYS = ["pl-friends", "pl-journey", "pl-mix", "pl-shiny"];
+  let sc = (() => { try { return JSON.parse(localStorage.getItem(SYNC)) || null; } catch { return null; } })();
+  const saveSc = () => { try { sc ? localStorage.setItem(SYNC, JSON.stringify(sc)) : localStorage.removeItem(SYNC); } catch {} };
+  const b64e = (u8) => { let s = ""; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode(...u8.subarray(i, i + 0x8000)); return btoa(s); };
+  const b64d = (t) => { const s = atob(t); const u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; };
+  const hex = (u8) => [...u8].map((b) => b.toString(16).padStart(2, "0")).join("");
+  const sha = async (u8) => hex(new Uint8Array(await crypto.subtle.digest("SHA-256", u8)));
+  let cryptoKey = null;
+  const getKey = async () => cryptoKey || (cryptoKey = await crypto.subtle.importKey("raw", b64d(sc.key), "AES-GCM", false, ["encrypt", "decrypt"]));
+  async function seal(u8) { const iv = crypto.getRandomValues(new Uint8Array(12)), ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await getKey(), await gz(u8, "in"))); const o = new Uint8Array(12 + ct.length); o.set(iv); o.set(ct, 12); return b64e(o); }
+  async function open_(text) { const b = b64d(text.trim()); return gz(new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: b.subarray(0, 12) }, await getKey(), b.subarray(12))), "out"); }
+  const fileName = async (path) => "d-" + (await sha(new TextEncoder().encode(sc.key + "|" + path))).slice(0, 24) + ".txt";
+  async function gh(method, url, body, token = sc?.token) {
+    const r = await fetch(GH + url, { method, cache: "no-store", headers: { Authorization: "Bearer " + token, Accept: "application/vnd.github+json", ...(body ? { "Content-Type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined });
+    if (r.status === 401) throw new Error("GitHub didn't accept the token (it may have expired or been deleted).");
+    if (r.status === 403 || r.status === 404) { const t = await r.text(); throw new Error(r.status === 404 && /gists\/\w/.test(url) ? "The sync gist is gone from GitHub." : "GitHub said no (" + r.status + "): " + t.slice(0, 120)); }
+    if (!r.ok) throw new Error("GitHub had a problem (" + r.status + "). Try again in a moment.");
+    return r.status === 204 ? null : r.json();
+  }
+  const deviceName = () => { const u = navigator.userAgent; return /iPhone/.test(u) ? "iPhone" : /iPad|Macintosh.*Mobile/.test(u) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(u)) ? "iPad" : /Android/.test(u) ? "Android" : /Mac/.test(u) ? "Mac" : /Windows/.test(u) ? "Windows PC" : "Computer"; };
+  // what's here: path -> { bytes, kind, name, id }
+  async function localItems() {
+    const { files } = await collect(), out = new Map(), M = D.M();
+    const mtime = (f) => { try { return +M.FS.stat((f.kind === "state" ? STATES : f.kind === "skin" ? SKINS : D.SAVES) + f.name).mtime; } catch { return 0; } };
+    for (const f of files) {
+      if (f.kind === "skin" && f.name === "index.json") { out.set("skin:index.json", f); continue; }
+      if ((f.kind === "save" || f.kind === "state") && !f.id && (/\(|\.bak$/.test(f.name))) continue; // backups stay on each device
+      const slot = f.kind === "state" ? f.name.match(/\.ss\d+$/)?.[0] || "" : f.kind === "dsstate" ? "#" + f.name.split("#")[1] : "";
+      const key = f.kind + ":" + (f.id ? f.id + slot : "file:" + f.name);
+      if (f.bytes.length > 6 * 1024 * 1024) continue; // too big for a gist file (big skins stay on each device)
+      out.set(key, { ...f, mtime: /^(state|skin|save)$/.test(f.kind) ? mtime(f) : 0 });
+    }
+    const settings = {};
+    for (const k of SYNC_KEYS) { const v = localStorage.getItem(k); if (v != null) settings[k] = v; }
+    out.set("settings", { kind: "settings", name: "settings", bytes: new TextEncoder().encode(JSON.stringify(settings)) });
+    return out;
+  }
+  // put something that came from another device where it belongs here
+  async function writeLocal(path, meta, bytes) {
+    const M = D.M(), games = D.allGames(), byId = (id) => id && games.find((g) => gameId(g) === id);
+    const pending = readPending();
+    if (meta.kind === "settings") {
+      const st = JSON.parse(new TextDecoder().decode(bytes));
+      for (const [k, v] of Object.entries(st)) if (SYNC_KEYS.includes(k)) localStorage.setItem(k, v);
+      return;
+    }
+    const g = byId(meta.id);
+    if (meta.kind === "save") {
+      const name = g ? D.base(g) + ".sav" : meta.name;
+      if (g) backupSave(g, "before sync");
+      M.FS.writeFile(D.SAVES + name, bytes);
+      if (!g && meta.id) (pending[meta.id] ||= []).includes(name) || pending[meta.id].push(name);
+    } else if (meta.kind === "state") {
+      try { M.FS.mkdir(STATES.slice(0, -1)); } catch {}
+      const slot = meta.name.match(/\.ss\d+$/)?.[0] || ".ss1";
+      M.FS.writeFile(STATES + (g ? D.base(g) + slot : meta.name), bytes);
+    } else if (meta.kind === "skin") { try { M.FS.mkdir(SKINS.slice(0, -1)); } catch {} M.FS.writeFile(SKINS + meta.name, bytes); }
+    else if (meta.kind === "dssave") { const n = g || meta.name; await D.DSS.putSave(n, bytes); if (g) D.dsSaves.add(g); else if (meta.id) (pending[meta.id] ||= []).push(meta.name); }
+    else if (meta.kind === "dsstate") { const [n, slot] = meta.name.split("#"); await D.DSS.putState(g || n, slot, bytes); }
+    writePending(pending);
+  }
+  // two devices' settings, combined: everyone in either friends list, the furthest journey, the highest shiny counts
+  function mergeSettings(a, b) {
+    const out = { ...b, ...a }, J = (x) => { try { return JSON.parse(x); } catch { return null; } };
+    const fa = J(a["pl-friends"]), fb = J(b["pl-friends"]);
+    if (fa && fb && fa.me?.code === fb.me?.code) {
+      const byCode = new Map();
+      for (const f of [...(fb.friends || []), ...(fa.friends || [])]) { const o = byCode.get(f.code); byCode.set(f.code, !o ? f : (f.seen || 0) >= (o.seen || 0) ? { ...o, ...f } : { ...f, ...o }); }
+      out["pl-friends"] = JSON.stringify({ ...fb, ...fa, friends: [...byCode.values()], requests: { ...(fb.requests || {}), ...(fa.requests || {}) } });
+    }
+    const ja = J(a["pl-journey"]), jb = J(b["pl-journey"]);
+    if (ja && jb) out["pl-journey"] = JSON.stringify((jb.unlocked || []).length > (ja.unlocked || []).length ? { ...jb, manual: { ...ja.manual, ...jb.manual } } : { ...ja, manual: { ...jb.manual, ...ja.manual } });
+    const sa = J(a["pl-shiny"]), sb = J(b["pl-shiny"]);
+    if (sa && sb) {
+      const m = { ...sb };
+      for (const [k, v] of Object.entries(sa)) m[k] = !m[k] ? v : (v.total || 0) >= (m[k].total || 0) ? v : m[k];
+      out["pl-shiny"] = JSON.stringify(m);
+    }
+    return out;
+  }
+  const playingPath = (path, meta) => { const s = D.session(); return !!D.mode() && !!s?.game && !!meta?.id && meta.id === gameId(s.game) && /^(save|dssave):/.test(path); };
+  let syncing = null, lastSyncAt = 0;
+  // the whole sync: pull what's newer elsewhere, push what's newer here
+  async function syncNow(why = "") {
+    if (!sc) return;
+    if (syncing) return syncing;
+    syncing = (async () => {
+      setSyncStatus("Syncing…");
+      let gist;
+      try { gist = await gh("GET", "/gists/" + sc.gist); }
+      catch (e) { if (/gone/.test(e.message)) { gist = await gh("POST", "/gists", { description: GIST_DESC, public: false, files: { "pocketlink.txt": { content: await seal(new TextEncoder().encode("{}")) } } }); sc.gist = gist.id; sc.last = {}; saveSc(); } else throw e; }
+      const content = async (f) => f ? (f.truncated ? await (await fetch(f.raw_url, { cache: "no-store" })).text() : f.content) : null;
+      let manifest = { files: {} };
+      const mf = gist.files?.["pocketlink.txt"];
+      if (mf) { try { manifest = JSON.parse(new TextDecoder().decode(await open_(await content(mf)))); manifest.files ||= {}; } catch { throw new Error("Couldn't unlock the synced data. Pair this device again with a code from a device that's already syncing."); } }
+      const here = await localItems(), last = sc.last || {}, now = Date.now();
+      const hashes = new Map(); for (const [p, f] of here) hashes.set(p, await sha(f.bytes));
+      const push = [], pull = [], ask = [], merge = [];
+      for (const p of new Set([...here.keys(), ...Object.keys(manifest.files)])) {
+        const L = hashes.get(p), R = manifest.files[p]?.h, S = last[p];
+        if (L && L === R) { last[p] = L; continue; }
+        if (!R) { push.push(p); continue; }                 // only here
+        if (!L) { pull.push(p); continue; }                 // only elsewhere
+        if (L === S) { pull.push(p); continue; }            // changed elsewhere only
+        if (R === S) { push.push(p); continue; }            // changed here only
+        if (p === "settings") { merge.push(p); continue; }   // both changed: combined
+        if (/^(skin|state|dsstate):/.test(p)) { (manifest.files[p].at > (here.get(p).mtime || 0) ? pull : push).push(p); continue; } // the newer one
+        ask.push(p);                                        // a game save changed on both: you choose
+      }
+      // both devices played the same game since the last sync: you choose
+      for (const p of ask) {
+        const m = manifest.files[p], when = new Date(m.at).toLocaleString(), from = manifest.devices?.[m.dev] || "your other device";
+        const label = m.id ? (D.allGames().find((g) => gameId(g) === m.id) ? D.pretty(D.allGames().find((g) => gameId(g) === m.id)) : m.name) : m.name;
+        (confirm(`${label} was played on this device and on ${from} since the last sync.\n\nOK: use the one from ${from} (${when})\nCancel: keep this device's\n\nThe other one is kept as a backup.`) ? pull : push).push(p);
+      }
+      // pull
+      let pulled = 0, waiting = 0;
+      for (const p of pull) {
+        const m = manifest.files[p];
+        if (playingPath(p, m)) { waiting++; continue; } // not under a running game: next time
+        const bytes = await open_(await content(gist.files[m.n]));
+        await writeLocal(p, m, bytes);
+        last[p] = m.h; pulled++;
+      }
+      // settings changed on both: combine them, keep that here, and send it
+      for (const p of merge) {
+        const remote = JSON.parse(new TextDecoder().decode(await open_(await content(gist.files[manifest.files[p].n]))));
+        const local = JSON.parse(new TextDecoder().decode(here.get(p).bytes));
+        const merged = mergeSettings(local, remote);
+        for (const [k, v] of Object.entries(merged)) localStorage.setItem(k, v);
+        here.get(p).bytes = new TextEncoder().encode(JSON.stringify(merged));
+        hashes.set(p, await sha(here.get(p).bytes));
+        push.push(p);
+      }
+      // push (one update for everything)
+      const files = {};
+      manifest.devices = { ...(manifest.devices || {}), [sc.device]: deviceName() };
+      for (const p of push) {
+        const f = here.get(p); if (!f) continue;
+        const n = await fileName(p);
+        files[n] = { content: await seal(f.bytes) };
+        manifest.files[p] = { n, h: hashes.get(p), at: now, dev: sc.device, kind: f.kind, name: f.name, id: f.id || null };
+        last[p] = hashes.get(p);
+      }
+      if (push.length || !mf) {
+        files["pocketlink.txt"] = { content: await seal(new TextEncoder().encode(JSON.stringify(manifest))) };
+        await gh("PATCH", "/gists/" + sc.gist, { files });
+      }
+      sc.last = last; sc.lastAt = now; saveSc();
+      lastSyncAt = Date.now();
+      if (pulled) { await D.sync(true); D.refreshLists(); }
+      setSyncStatus(`Synced ${new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}${pulled ? ` · ${pulled} update${pulled === 1 ? "" : "s"} from your other device` : ""}${push.length ? ` · sent ${push.length}` : ""}${waiting ? " · the save for the game you're playing comes in when you quit" : ""}`);
+      if (pulled && why === "open") D.toast(`Synced: ${pulled} update${pulled === 1 ? "" : "s"} from your other device`, 3500);
+      return { pulled, pushed: push.length };
+    })();
+    try { return await syncing; }
+    catch (e) { console.warn("sync", e); setSyncStatus("Couldn't sync: " + (e?.message || e)); if (why === "now") D.toast("Couldn't sync: " + (e?.message || e), 5000); return null; }
+    finally { syncing = null; }
+  }
+  function setSyncStatus(t) { if (sc) { sc.status = t; saveSc(); } const el = $("#syncStatus"); if (el) el.textContent = t; }
+  function renderSync() {
+    $("#syncOff").hidden = !!sc; $("#syncOnBox").hidden = !sc;
+    if (sc) $("#syncStatus").textContent = (sc.status || "Not synced yet") + ` · this device: ${deviceName()}`;
+  }
+  // turning it on with a token: a new sync, or (if one exists already) ask for a pairing code
+  $("#syncOn").onclick = async () => {
+    const token = $("#syncToken").value.trim();
+    if (!/^(gh[pousr]_|github_pat_)\w{20,}/.test(token)) return toast("That doesn't look like a GitHub token (it starts with ghp_ or github_pat_)", 4000);
+    $("#syncOn").disabled = true;
+    try {
+      await gh("GET", "/user", null, token);
+      const list = await gh("GET", "/gists?per_page=100", null, token);
+      if ((list || []).some((g) => g.description === GIST_DESC)) {
+        toast("Sync is already on for this GitHub account. On a device that syncs, tap \"Add another device\" and type its code below.", 7000);
+        return;
+      }
+      const key = b64e(crypto.getRandomValues(new Uint8Array(32)));
+      sc = { token, key, gist: null, device: newCode().slice(0, 8), last: {} }; cryptoKey = null;
+      const g = await gh("POST", "/gists", { description: GIST_DESC, public: false, files: { "pocketlink.txt": { content: await seal(new TextEncoder().encode(JSON.stringify({ files: {} }))) } } });
+      sc.gist = g.id; saveSc();
+      $("#syncToken").value = "";
+      renderSync();
+      await syncNow("now");
+      toast("Sync is on. Add your other devices with \"Add another device\".", 4500);
+    } catch (e) { sc = null; saveSc(); toast("Couldn't turn on sync: " + (e?.message || e), 6000); }
+    finally { $("#syncOn").disabled = false; renderSync(); }
+  };
+  // pairing: the token and key go to the other device through the relay, encrypted with a one-time code
+  $("#syncAdd").onclick = async () => {
+    if (!sc || !D.RELAY) return;
+    const code = newCode(), { topic, key } = await derive(code + "/pair"), iv = crypto.getRandomValues(new Uint8Array(12));
+    const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(JSON.stringify({ token: sc.token, key: sc.key, gist: sc.gist }))));
+    const body = new Uint8Array(12 + ct.length); body.set(iv); body.set(ct, 12);
+    const out = $("#syncPairOut"); out.hidden = false;
+    try {
+      const r = await fetch(`${D.RELAY}/${topic}`, { method: "POST", body: b64e(body) });
+      if (!r.ok) throw new Error("the relay said no (" + r.status + ")");
+      out.replaceChildren(el("p", "hint", "On your other device: Your progress → Sync between your devices → type this code under \"Already syncing on another device?\""), el("b", "movecode", showCode(code)), el("p", "hint", "It works for an hour."));
+    } catch (e) { out.replaceChildren(el("p", "hint", "Couldn't make a code: " + (e?.message || e))); }
+  };
+  $("#syncJoin").onclick = async () => {
+    const code = cleanCode($("#syncPair").value);
+    if (code.length !== 12) return toast("The code has 12 letters and numbers", 3000);
+    try {
+      const { topic, key } = await derive(code + "/pair");
+      const r = await fetch(`${D.RELAY}/${topic}/json?poll=1&since=1h`, { cache: "no-store" });
+      const ev = (await r.text()).split("\n").filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter((m) => m?.message).pop();
+      if (!ev) throw new Error("Nothing found for that code. Make a new one on your other device.");
+      const b = b64d(ev.message);
+      let got; try { got = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: b.subarray(0, 12) }, key, b.subarray(12)))); } catch { throw new Error("That code didn't unlock it."); }
+      sc = { token: got.token, key: got.key, gist: got.gist, device: newCode().slice(0, 8), last: {} }; cryptoKey = null; saveSc();
+      $("#syncPair").value = "";
+      renderSync();
+      const res = await syncNow("now");
+      toast(res ? `This device is syncing now${res.pulled ? `: ${res.pulled} update${res.pulled === 1 ? "" : "s"} came in` : ""}.` : "Paired, but the first sync didn't finish. Tap Sync now.", 5000);
+    } catch (e) { toast("Couldn't pair: " + (e?.message || e), 5000); }
+  };
+  $("#syncNow").onclick = () => syncNow("now");
+  $("#syncOffBtn").onclick = () => {
+    if (!confirm("Turn off sync on this device? Your saves stay here, and the other devices keep syncing.")) return;
+    sc = null; cryptoKey = null; saveSc(); renderSync();
+  };
+  // when: opening the app, coming back to it, leaving it, quitting a game, and every few minutes
+  let lastAuto = 0;
+  function autoSync(why) {
+    if (!sc) return;
+    if (why !== "quit" && why !== "hide" && Date.now() - lastAuto < 30000) return;
+    lastAuto = Date.now();
+    syncNow(why);
+  }
+  document.addEventListener("visibilitychange", () => autoSync(document.hidden ? "hide" : "open"));
+  setTimeout(() => autoSync("open"), 2500);
+  setInterval(() => { if (!document.hidden) autoSync("tick"); }, 4 * 60000);
+  renderSync();
+
   // opened from a link: ?move=CODE
   const q = new URLSearchParams(location.search).get("move");
   if (q) {
     history.replaceState(null, "", location.pathname);
     setTimeout(() => { D.show("progress"); $("#moveCode").value = showCode(cleanCode(q)); }, 300);
   }
-  return { adopt, open: () => { D.show("progress"); renderDelta(); try { renderTransfer(); } catch (e) { console.warn(e); } } };
+  return { adopt, sync: autoSync, open: () => { D.show("progress"); renderDelta(); renderSync(); try { renderTransfer(); } catch (e) { console.warn(e); } } };
 }

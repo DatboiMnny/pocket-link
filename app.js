@@ -1,21 +1,21 @@
 // Pocket Link: a GBA player with link cable support, built on mGBA's WebAssembly core.
 // Game files are chosen by the user and stay in this browser's storage (IndexedDB). Nothing is uploaded.
 import mGBA from "./vendor/mgba/mgba.wrapper.js";
-import { applyMix } from "./mix.js?v=2026.12.14-6";
-import * as DSS from "./ds-store.js?v=2026.12.14-6";
-import * as WORLD from "./world.js?v=2026.12.14-6";
-import { createWorldMap } from "./worldmap.js?v=2026.12.14-6";
-import { SPECIES } from "./species.js?v=2026.12.14-6";
-import { initFriends } from "./friends.js?v=2026.12.14-6";
-import { initProgress } from "./progress.js?v=2026.12.14-6";
-import { quickStart, quickStartGames, cleanName, QuickStartError } from "./quickstart.js?v=2026.12.14-6";
-import { haptic, hapticsSupported, hapticLevel, setHapticLevel } from "./haptics.js?v=2026.12.14-6";
-import { captureWasmMemory, createGbaMemory } from "./gbamem.js?v=2026.12.14-6";
-import { patchShinyOdds, createShinyWatch, SHINY_ODDS } from "./shiny.js?v=2026.12.14-6";
-import { createTogether } from "./together.js?v=2026.12.14-6";
-import { applyPatch, patchKind, PatchError } from "./patch.js?v=2026.12.14-6";
-import { is7z, extract7z, ArchiveError } from "./sevenz.js?v=2026.12.14-6";
-import { readSkin, SkinView, SkinError, SYSTEM_NAMES } from "./skins.js?v=2026.12.14-6";
+import { applyMix } from "./mix.js?v=2026.12.14-7";
+import * as DSS from "./ds-store.js?v=2026.12.14-7";
+import * as WORLD from "./world.js?v=2026.12.14-7";
+import { createWorldMap } from "./worldmap.js?v=2026.12.14-7";
+import { SPECIES } from "./species.js?v=2026.12.14-7";
+import { initFriends } from "./friends.js?v=2026.12.14-7";
+import { initProgress } from "./progress.js?v=2026.12.14-7";
+import { quickStart, quickStartGames, cleanName, QuickStartError } from "./quickstart.js?v=2026.12.14-7";
+import { haptic, hapticsSupported, hapticLevel, setHapticLevel } from "./haptics.js?v=2026.12.14-7";
+import { captureWasmMemory, createGbaMemory } from "./gbamem.js?v=2026.12.14-7";
+import { patchShinyOdds, createShinyWatch, SHINY_ODDS } from "./shiny.js?v=2026.12.14-7";
+import { createTogether } from "./together.js?v=2026.12.14-7";
+import { applyPatch, patchKind, PatchError } from "./patch.js?v=2026.12.14-7";
+import { is7z, extract7z, ArchiveError } from "./sevenz.js?v=2026.12.14-7";
+import { readSkin, SkinView, SkinError, SYSTEM_NAMES } from "./skins.js?v=2026.12.14-7";
 
 captureWasmMemory(); // must run before the emulator starts, so the shiny alert can read the game
 
@@ -23,7 +23,7 @@ const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const BUTTONS = ["a", "b", "select", "start", "right", "left", "up", "down", "r", "l"];
 const GAMES = "/data/games/", SAVES = "/data/saves/", LINKDIR = "/data/link/";
-const VERSION = "2026.12.14-6";
+const VERSION = "2026.12.14-7";
 const PEER_PREFIX = "pocketlink-";
 // Optional self-hosted PeerJS server: ?peerserver=host:port (used for testing). Default is the free PeerJS cloud.
 const PEER_OPTS = (() => {
@@ -33,6 +33,8 @@ const PEER_OPTS = (() => {
   return { host, port: +port || 443, path: "/", secure: location.protocol === "https:" && host !== "localhost" };
 })();
 
+// where sync keeps your progress: GitHub's API (?ghapi=host:port points it at a test server)
+const GHAPI = (() => { const v = new URLSearchParams(location.search).get("ghapi"); return v ? (/^https?:/.test(v) ? v : "http://" + v) : "https://api.github.com"; })();
 // the mailbox relay for friends (ntfy.sh); ?relay=host:port points it at another server (tests), ?relay=off turns it off
 const RELAY = (() => {
   const v = new URLSearchParams(location.search).get("relay");
@@ -128,7 +130,7 @@ async function boot() {
   friends = initFriends(friendDeps());
   progress = initProgress({
     $, toast, show, RELAY, SAVES, UB, SPECIES, DSS, dsGames, dsSaves, base, pretty, identify, allGames, isDS, exists, readFile, sync, refreshLists, ubSpeciesNames,
-    M: () => M, mode: () => mode, session: () => session, transfer,
+    M: () => M, mode: () => mode, session: () => session, transfer, GHAPI,
   });
   together = createTogether({ getBus: () => gmem?.get() || null, net: friends.net, $, onNear: showNear });
   window.__pl = { get wm() { return wm; }, get friends() { return friends; }, M, get mode() { return mode; }, startLocalLink, startSingle, startDS, quit, DSS, get shinyWatch() { return shinyWatch; }, get gmem() { return gmem; }, get together() { return together; } }; // handy for debugging
@@ -1059,6 +1061,7 @@ async function quit(silent) {
   $("#sheet").hidden = true;
   if (!silent) { show("home"); refreshLists(); }
   if (updateReady && !silent) checkUpdate();
+  progress?.sync("quit"); // the latest save goes to your other devices
 }
 
 // ---------- Pokémon Unbound (fan game for the GBA) ----------

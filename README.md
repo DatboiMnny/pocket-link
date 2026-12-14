@@ -98,6 +98,18 @@ Unbound has no link cable trading, so Pocket Link moves Pokémon between the two
 - **Compare teams** plays out every one-on-one matchup between your party and your friend's, in any GBA Pokémon game, including Unbound against Unbound. It uses each Pokémon's real stats from the save, its types and its moves' power and type, read from each game file, with the modern type chart (Fairy included). It shows who'd win more often and how each Pokémon does. It's an estimate: no abilities, held items, status moves or switching.
 
 ## Your progress
+**Sync between your devices** (your GitHub account as storage): play on your phone, carry on on your laptop and back again.
+- **Setup:** make a GitHub token that can only create gists (the link pre-ticks "gist"), paste it on one device, then pair the others with a one-time code from "Add another device". The code carries the token and the key, encrypted, through the relay.
+- **Storage:** everything is kept in one private gist. Each file is compressed and encrypted (AES-GCM) with a key only your devices have, so GitHub sees scrambled text. File names in the gist are hashes.
+- **When it syncs:** when the app opens or comes back, when you quit a game or switch away, and every few minutes. Each device remembers what it last synced (a hash per file), pulls what changed elsewhere and pushes what changed here.
+- **Matching games:** a save goes to whichever file holds that game on each device (by cartridge ID). The save of the game you're playing right now comes in when you quit.
+- **When both devices changed something:**
+  - A game save: you're asked which one to keep, and the other is backed up.
+  - Settings: combined (friends lists merged, the furthest journey, the highest shiny counts).
+  - Save states and skins: the newer one wins.
+- **What doesn't sync:** game files, backups, and files over 6 MB.
+- You can revoke the token on GitHub any time.
+
 **Bring a save from Delta** (or any emulator):
 - Your in-game save comes over, not the emulator's save states, so save in the game first.
 - In Delta, press and hold the game, then tap Export Save File → Save to Files. In Pocket Link, go to Your progress → Choose save file.

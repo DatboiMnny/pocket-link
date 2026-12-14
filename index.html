@@ -11,7 +11,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="style.css?v=2026.12.14-6">
+<link rel="stylesheet" href="style.css?v=2026.12.14-7">
 <!-- GitHub Pages can't send the headers the emulator's threads need; this service worker adds them. -->
 <script src="coi-serviceworker.js"></script>
 </head>
@@ -148,6 +148,27 @@
   <!-- ===== Your progress: saves from other emulators, moving to another device ===== -->
   <section id="progress" class="view">
     <header class="top"><button class="btn icon" data-home>‹</button><h1>Your progress</h1></header>
+    <div class="glass card" id="syncCard">
+      <h2>Sync between your devices</h2>
+      <div id="syncOff">
+        <p class="hint">Play on your phone, carry on on your laptop, and back again: your saves, save states, skins and settings stay the same everywhere, automatically. Your GitHub account is the storage: one private gist, encrypted on your device so GitHub only sees scrambled data. Game files don't sync: add them on each device.</p>
+        <ol class="steps">
+          <li><a href="https://github.com/settings/tokens/new?scopes=gist&amp;description=Pocket%20Link%20sync" target="_blank" rel="noopener">Make a GitHub token</a>: sign in, leave only <b>gist</b> ticked, pick how long it lasts (No expiration is fine), then <b>Generate token</b> and copy it.</li>
+          <li>Paste it here and tap Turn on.</li>
+        </ol>
+        <div class="fadd movein"><input id="syncToken" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="ghp_…" aria-label="GitHub token"><button class="btn primary" id="syncOn">Turn on</button></div>
+        <h2 class="h2gap">Already syncing on another device?</h2>
+        <p class="hint">On that device tap <b>Add another device</b>, then type its code here.</p>
+        <div class="fadd movein"><input id="syncPair" maxlength="16" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX" aria-label="Pairing code"><button class="btn" id="syncJoin">Join</button></div>
+      </div>
+      <div id="syncOnBox" hidden>
+        <p class="hint" id="syncStatus"></p>
+        <p class="hint">Syncs when you open the app, when you quit a game or switch away, and every few minutes.</p>
+        <div class="row"><button class="btn primary" id="syncNow">Sync now</button><button class="btn" id="syncAdd">Add another device</button></div>
+        <div id="syncPairOut" class="dresult" hidden></div>
+        <div class="row"><button class="btn danger" id="syncOffBtn">Turn off on this device</button></div>
+      </div>
+    </div>
     <div class="glass card">
       <h2>Bring a save from Delta</h2>
       <p class="hint">Your in-game save comes over, not Delta's save states. So first, in Delta, <b>save in the game</b> (Start menu → Save).</p>
@@ -406,6 +427,6 @@
 <div id="qsOverlay" class="qsov" hidden role="dialog" aria-live="polite"><div class="wmcard"><b class="wm-h">Quick start</b><p class="wm-say" id="qsText">Starting…</p><div class="qsbar"><i id="qsBar"></i></div><p class="hint">Playing the opening for you at high speed. You'll take over in Oak's lab, as you pick your starter.</p><div class="wm-btns"><button class="wm-opt" id="qsStop">Stop</button></div></div></div>
 <div id="toast" class="toast" hidden></div>
 </div>
-<script type="module" src="app.js?v=2026.12.14-6"></script>
+<script type="module" src="app.js?v=2026.12.14-7"></script>
 </body>
 </html>
