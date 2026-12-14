@@ -1,21 +1,21 @@
 // Pocket Link: a GBA player with link cable support, built on mGBA's WebAssembly core.
 // Game files are chosen by the user and stay in this browser's storage (IndexedDB). Nothing is uploaded.
 import mGBA from "./vendor/mgba/mgba.wrapper.js";
-import { applyMix } from "./mix.js?v=2026.12.14-7";
-import * as DSS from "./ds-store.js?v=2026.12.14-7";
-import * as WORLD from "./world.js?v=2026.12.14-7";
-import { createWorldMap } from "./worldmap.js?v=2026.12.14-7";
-import { SPECIES } from "./species.js?v=2026.12.14-7";
-import { initFriends } from "./friends.js?v=2026.12.14-7";
-import { initProgress } from "./progress.js?v=2026.12.14-7";
-import { quickStart, quickStartGames, cleanName, QuickStartError } from "./quickstart.js?v=2026.12.14-7";
-import { haptic, hapticsSupported, hapticLevel, setHapticLevel } from "./haptics.js?v=2026.12.14-7";
-import { captureWasmMemory, createGbaMemory } from "./gbamem.js?v=2026.12.14-7";
-import { patchShinyOdds, createShinyWatch, SHINY_ODDS } from "./shiny.js?v=2026.12.14-7";
-import { createTogether } from "./together.js?v=2026.12.14-7";
-import { applyPatch, patchKind, PatchError } from "./patch.js?v=2026.12.14-7";
-import { is7z, extract7z, ArchiveError } from "./sevenz.js?v=2026.12.14-7";
-import { readSkin, SkinView, SkinError, SYSTEM_NAMES } from "./skins.js?v=2026.12.14-7";
+import { applyMix } from "./mix.js?v=2026.12.14-8";
+import * as DSS from "./ds-store.js?v=2026.12.14-8";
+import * as WORLD from "./world.js?v=2026.12.14-8";
+import { createWorldMap } from "./worldmap.js?v=2026.12.14-8";
+import { SPECIES } from "./species.js?v=2026.12.14-8";
+import { initFriends } from "./friends.js?v=2026.12.14-8";
+import { initProgress } from "./progress.js?v=2026.12.14-8";
+import { quickStart, quickStartGames, cleanName, QuickStartError } from "./quickstart.js?v=2026.12.14-8";
+import { haptic, hapticsSupported, hapticLevel, setHapticLevel } from "./haptics.js?v=2026.12.14-8";
+import { captureWasmMemory, createGbaMemory } from "./gbamem.js?v=2026.12.14-8";
+import { patchShinyOdds, createShinyWatch, SHINY_ODDS } from "./shiny.js?v=2026.12.14-8";
+import { createTogether } from "./together.js?v=2026.12.14-8";
+import { applyPatch, patchKind, PatchError } from "./patch.js?v=2026.12.14-8";
+import { is7z, extract7z, ArchiveError } from "./sevenz.js?v=2026.12.14-8";
+import { readSkin, SkinView, SkinError, SYSTEM_NAMES } from "./skins.js?v=2026.12.14-8";
 
 captureWasmMemory(); // must run before the emulator starts, so the shiny alert can read the game
 
@@ -23,7 +23,7 @@ const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const BUTTONS = ["a", "b", "select", "start", "right", "left", "up", "down", "r", "l"];
 const GAMES = "/data/games/", SAVES = "/data/saves/", LINKDIR = "/data/link/";
-const VERSION = "2026.12.14-7";
+const VERSION = "2026.12.14-8";
 const PEER_PREFIX = "pocketlink-";
 // Optional self-hosted PeerJS server: ?peerserver=host:port (used for testing). Default is the free PeerJS cloud.
 const PEER_OPTS = (() => {
@@ -133,6 +133,7 @@ async function boot() {
     M: () => M, mode: () => mode, session: () => session, transfer, GHAPI,
   });
   together = createTogether({ getBus: () => gmem?.get() || null, net: friends.net, $, onNear: showNear });
+  launchOnOpen();
   window.__pl = { get wm() { return wm; }, get friends() { return friends; }, M, get mode() { return mode; }, startLocalLink, startSingle, startDS, quit, DSS, get shinyWatch() { return shinyWatch; }, get gmem() { return gmem; }, get together() { return together; } }; // handy for debugging
 }
 
@@ -238,6 +239,24 @@ async function romPath(g) {
   mixedReady.set(g, { key, path, boosted });
   shinyBoosted.set(g, boosted);
   return path;
+}
+// ---------- straight into a game when the app opens ----------
+// A setting (or ?play=unbound / ?play=last in the link, for the Shortcuts app) skips the home screen.
+const launchPref = () => { try { return localStorage.getItem("pl-launch") || ""; } catch { return ""; } };
+$("#launchSel").value = launchPref();
+$("#launchSel").onchange = (e) => { try { e.target.value ? localStorage.setItem("pl-launch", e.target.value) : localStorage.removeItem("pl-launch"); } catch {} toast(e.target.value ? "Next time you open Pocket Link, it goes straight into the game" : "Pocket Link opens on the home screen", 3000); };
+async function launchOnOpen() {
+  const q = new URLSearchParams(location.search);
+  if (q.has("friend") || q.has("move")) return; // those links open their own screens
+  const want = (q.get("play") || launchPref()).toLowerCase();
+  if (q.has("play")) history.replaceState(null, "", location.pathname);
+  if (!want || mode) return;
+  let g = null;
+  if (want === "unbound") g = exists(GAMES + UB) ? UB : null;
+  else if (want === "last") { try { g = localStorage.getItem("pl-last"); } catch {} if (g && !allGames().includes(g)) g = null; }
+  if (!g) { if (want === "unbound") toast("Set up Pokémon Unbound first (Play Pokémon Unbound on the home screen)", 4000); return; }
+  if (g === UB && !ubSeen()) return; // the first time, the Unbound notes come first
+  await startGame(g);
 }
 $("#journeyToggle").checked = (() => { try { return JSON.parse(localStorage.getItem("pl-journey"))?.on !== false; } catch { return true; } })();
 $("#journeyToggle").onchange = (e) => {

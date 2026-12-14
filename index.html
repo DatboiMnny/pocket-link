@@ -11,7 +11,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="style.css?v=2026.12.14-7">
+<link rel="stylesheet" href="style.css?v=2026.12.14-8">
 <!-- GitHub Pages can't send the headers the emulator's threads need; this service worker adds them. -->
 <script src="coi-serviceworker.js"></script>
 </head>
@@ -69,6 +69,7 @@
       <div class="card-head"><h2>Your games</h2><button class="btn primary" id="addGameBtn">Add game</button></div>
       <p class="hint">Tap <b>Start</b> on a game to play it. Each game keeps its own save. Add more with <b>Add game</b> (.gba, .nds, .zip or .7z); files stay on this phone. DS games are big (up to 256 MB), so adding one takes a moment.</p>
       <ul id="gameList" class="list"></ul>
+      <label class="launchrow"><span><b>When I open Pocket Link</b><small>Skip the home screen and go straight into a game. With Pocket Link on your home screen, the icon becomes a one-tap “play” button.</small></span><select id="launchSel"><option value="">Show the home screen</option><option value="last">Continue my last game</option><option value="unbound">Play Pokémon Unbound</option></select></label>
       <label class="switch"><input type="checkbox" id="journeyToggle" checked><span class="track"></span><span class="txt"><b>Journey mode</b><small>Pick one region to start in. The others unlock one at a time: beat the first gym where you are, then pick the next region. <button type="button" class="linkbtn" id="journeyReset">Start over</button></small></span></label>
       <label class="switch"><input type="checkbox" id="mixToggle"><span class="track"></span><span class="txt"><b>Mixed regions</b><small>One Kanto, one Hoenn. FireRed and LeafGreen each get both versions' wild Pokémon, and Ruby, Sapphire and Emerald each get all three versions'. Your game file and saves aren't changed.</small></span></label>
       <div id="regionVersions" class="regver"></div>
@@ -427,6 +428,6 @@
 <div id="qsOverlay" class="qsov" hidden role="dialog" aria-live="polite"><div class="wmcard"><b class="wm-h">Quick start</b><p class="wm-say" id="qsText">Starting…</p><div class="qsbar"><i id="qsBar"></i></div><p class="hint">Playing the opening for you at high speed. You'll take over in Oak's lab, as you pick your starter.</p><div class="wm-btns"><button class="wm-opt" id="qsStop">Stop</button></div></div></div>
 <div id="toast" class="toast" hidden></div>
 </div>
-<script type="module" src="app.js?v=2026.12.14-7"></script>
+<script type="module" src="app.js?v=2026.12.14-8"></script>
 </body>
 </html>
