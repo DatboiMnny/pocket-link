@@ -1,21 +1,21 @@
 // Pocket Link: a GBA player with link cable support, built on mGBA's WebAssembly core.
 // Game files are chosen by the user and stay in this browser's storage (IndexedDB). Nothing is uploaded.
 import mGBA from "./vendor/mgba/mgba.wrapper.js";
-import { applyMix } from "./mix.js?v=2026.12.14-8";
-import * as DSS from "./ds-store.js?v=2026.12.14-8";
-import * as WORLD from "./world.js?v=2026.12.14-8";
-import { createWorldMap } from "./worldmap.js?v=2026.12.14-8";
-import { SPECIES } from "./species.js?v=2026.12.14-8";
-import { initFriends } from "./friends.js?v=2026.12.14-8";
-import { initProgress } from "./progress.js?v=2026.12.14-8";
-import { quickStart, quickStartGames, cleanName, QuickStartError } from "./quickstart.js?v=2026.12.14-8";
-import { haptic, hapticsSupported, hapticLevel, setHapticLevel } from "./haptics.js?v=2026.12.14-8";
-import { captureWasmMemory, createGbaMemory } from "./gbamem.js?v=2026.12.14-8";
-import { patchShinyOdds, createShinyWatch, SHINY_ODDS } from "./shiny.js?v=2026.12.14-8";
-import { createTogether } from "./together.js?v=2026.12.14-8";
-import { applyPatch, patchKind, PatchError } from "./patch.js?v=2026.12.14-8";
-import { is7z, extract7z, ArchiveError } from "./sevenz.js?v=2026.12.14-8";
-import { readSkin, SkinView, SkinError, SYSTEM_NAMES } from "./skins.js?v=2026.12.14-8";
+import { applyMix } from "./mix.js?v=2026.12.17-1";
+import * as DSS from "./ds-store.js?v=2026.12.17-1";
+import * as WORLD from "./world.js?v=2026.12.17-1";
+import { createWorldMap } from "./worldmap.js?v=2026.12.17-1";
+import { SPECIES } from "./species.js?v=2026.12.17-1";
+import { initFriends } from "./friends.js?v=2026.12.17-1";
+import { initProgress } from "./progress.js?v=2026.12.17-1";
+import { quickStart, quickStartGames, cleanName, QuickStartError } from "./quickstart.js?v=2026.12.17-1";
+import { haptic, hapticsSupported, hapticLevel, setHapticLevel } from "./haptics.js?v=2026.12.17-1";
+import { captureWasmMemory, createGbaMemory } from "./gbamem.js?v=2026.12.17-1";
+import { patchShinyOdds, createShinyWatch, SHINY_ODDS } from "./shiny.js?v=2026.12.17-1";
+import { createTogether } from "./together.js?v=2026.12.17-1";
+import { applyPatch, patchKind, PatchError } from "./patch.js?v=2026.12.17-1";
+import { is7z, extract7z, ArchiveError } from "./sevenz.js?v=2026.12.17-1";
+import { readSkin, SkinView, SkinError, SYSTEM_NAMES } from "./skins.js?v=2026.12.17-1";
 
 captureWasmMemory(); // must run before the emulator starts, so the shiny alert can read the game
 
@@ -23,7 +23,7 @@ const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const BUTTONS = ["a", "b", "select", "start", "right", "left", "up", "down", "r", "l"];
 const GAMES = "/data/games/", SAVES = "/data/saves/", LINKDIR = "/data/link/";
-const VERSION = "2026.12.14-8";
+const VERSION = "2026.12.17-1";
 const PEER_PREFIX = "pocketlink-";
 // Optional self-hosted PeerJS server: ?peerserver=host:port (used for testing). Default is the free PeerJS cloud.
 const PEER_OPTS = (() => {
@@ -108,7 +108,7 @@ async function boot() {
     await M.FSInit();
     try { M.FS.mkdir(LINKDIR.slice(0, -1)); } catch {}
     M.toggleInput(false); // we drive input ourselves (keyboard + touch), so text boxes keep working
-    M.addCoreCallbacks({ saveDataUpdatedCallback: () => sync() });
+    M.addCoreCallbacks({ saveDataUpdatedCallback: () => { if (session?.game === UB && Date.now() - ubMarkedAt < 10000) setTimeout(ubMark, 50); sync(); } });
     installShaders();
     gmem = createGbaMemory(M);
     shinyWatch = createShinyWatch({ mem: gmem, onShiny: shinyAlert });
@@ -963,6 +963,7 @@ function attachMainScreen() { $("#mainBezel").append($("#screen")); }
 function detachMainScreen() { $("#app").append($("#screen")); }
 
 async function startSingle(g) {
+  const resume = g === UB ? await ubAskStart() : null;
   await quit(true);
   attachMainScreen();
   const rp = await romPath(g);
@@ -986,6 +987,53 @@ async function startSingle(g) {
   session.game = g;
   together?.start(watchKind); // friends in the same game see each other
   applySkin();
+  if (g === UB) {
+    if (resume === "state") setTimeout(() => { if (session?.game === UB && !M.loadState(UB_SLOT)) toast("Couldn't open where you left off, so it starts from your in-game save", 4000); }, 300);
+    clearInterval(ubAutoTimer); ubAutoTimer = setInterval(() => ubAutoSave(), UB_EVERY);
+  }
+}
+
+// ---------- Unbound: one "where you left off" save, like Delta's auto save ----------
+// One save state, overwritten every couple of minutes, when the app goes to the background and when you
+// close the game. Opening Unbound asks: where you left off, or your last in-game save.
+const UB_SLOT = 8, UB_EVERY = 2 * 60 * 1000;
+let ubAutoTimer = 0;
+const ubStatePath = () => "/data/states/" + base(UB) + ".ss" + UB_SLOT;
+const mtimeOf = (p) => { try { return +M.FS.stat(p).mtime || 0; } catch { return 0; } };
+function ubAutoSave(why) {
+  if (mode !== "single" || session?.game !== UB) return false;
+  try { if (!M.saveState(UB_SLOT)) return false; } catch { return false; }
+  ubMark();
+  ubMarkedAt = Date.now();
+  if (why !== "quit") sync(true);
+  return true;
+}
+// remember which in-game save went with it, so a later trade, gift or import is noticed exactly
+let ubMarkedAt = 0;
+function ubMark() { try { localStorage.setItem("pl-ub-leftoff", JSON.stringify({ at: mtimeOf(ubStatePath()), save: ubSaveHash() })); } catch {} }
+function ubSaveHash() {
+  let h = 0x811c9dc5;
+  try { for (const x of M.FS.readFile(SAVES + base(UB) + ".sav")) h = Math.imul(h ^ x, 16777619); } catch { return 0; }
+  return h >>> 0;
+}
+// Is "where you left off" still newer than the in-game save? A trade, a gift, a Delta import or a save
+// from another device changes the save file afterwards: then the save file wins.
+function ubLeftOff() {
+  const st = mtimeOf(ubStatePath());
+  if (!st) return null;
+  let mine = null; try { mine = JSON.parse(localStorage.getItem("pl-ub-leftoff")); } catch {}
+  if (mine && mine.at === st) return { at: st, stale: mine.save !== ubSaveHash() }; // saved on this device
+  const sv = mtimeOf(SAVES + base(UB) + ".sav"); // it came from another device: go by the times
+  return { at: st, stale: !!sv && sv > st + 15000 };
+}
+const agoText = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? "just now" : m < 60 ? m + " min ago" : m < 1440 ? Math.round(m / 60) + " h ago" : Math.round(m / 1440) + " days ago"; };
+function ubAskStart() {
+  const lo = ubLeftOff();
+  if (!lo) return Promise.resolve("save");
+  if (lo.stale) { toast("Your save changed since you last played (a trade, a gift or another device), so Unbound starts from it.", 5000); return Promise.resolve("save"); }
+  if (!friends?.popup) return Promise.resolve("state");
+  return new Promise((res) => friends.popup({ title: "Pokémon Unbound", text: "Where do you want to start?",
+    options: [[`Where I left off (${agoText(lo.at)})`, () => res("state"), "primary"], ["My last in-game save", () => res("save")]] }));
 }
 
 // ---------- play together ----------
@@ -1069,10 +1117,12 @@ async function quit(silent) {
   if (mode === "ds") await dsQuit();
   stopDual();
   clearInterval(autosync);
+  const wasUb = ubAutoSave("quit"); clearInterval(ubAutoTimer);
   if (M && mode && mode !== "guest" && mode !== "ds") {
     try { M.linkLocalGetStatus().running ? M.linkLocalStopSession() : M.quitGame(); } catch (e) { console.warn(e); }
     await sync(true);
   }
+  if (wasUb) ubMark(); // the game writes its save file as it closes
   mode = null; session = null;
   dropSkin();
   shinyWatch?.stop(); together?.stop(); gmem?.reset();
@@ -1430,6 +1480,9 @@ async function quickState(save) {
     if (mode === "ds") {
       if (save) { const b = dsFrame()?.DS?.saveState(); if (!b) throw 0; await DSS.putState(session.game, 1, b); }
       else { const b = await DSS.getState(session.game, 1); if (!b) return toast("Slot 1 is empty"); dsFrame()?.DS?.loadState(b); }
+    } else if (session?.game === UB) { // Unbound keeps one save: where you left off
+      if (save) { if (!ubAutoSave()) throw 0; } else if (!M.loadState(UB_SLOT)) return toast("Nothing saved yet");
+      return toast(save ? "Saved where you are" : "Back to where you left off");
     } else if (save) { if (!M.saveState(1)) throw 0; sync(true); }
     else if (!M.loadState(1)) return toast("Slot 1 is empty");
     toast(save ? "Saved to slot 1" : "Loaded slot 1");
@@ -1542,6 +1595,16 @@ function openSheet() {
     ? "Each player's in-game save is kept on this device. Save in each game before you disconnect."
     : "Your in-game save is kept on this device automatically. Use the game's own Save before quitting.";
   const slots = $("#slots"); slots.innerHTML = "";
+  if (mode === "single" && session?.game === UB) {
+    $("#sheetHint").textContent = "Unbound keeps one save of where you left off. It saves by itself every 2 minutes and when you close the game; Save now overwrites it. Your in-game save is kept too, and you choose between them when you open Unbound.";
+    const lo = ubLeftOff(), d = document.createElement("div"); d.className = "slot one";
+    d.innerHTML = `<span>Where you left off<small class="hint">${lo ? agoText(lo.at) : "not saved yet"}</small></span><button class="btn">Save now</button><button class="btn">Load</button>`;
+    d.children[1].onclick = () => { if (ubAutoSave()) { toast("Saved where you are"); d.querySelector("small").textContent = "just now"; } else toast("Couldn't save"); };
+    d.children[2].onclick = () => { if (M.loadState(UB_SLOT)) { $("#sheet").hidden = true; toast("Back to where you left off"); } else toast("Nothing saved yet"); };
+    slots.append(d);
+    $("#sheet").hidden = false;
+    return;
+  }
   for (let s = 1; s <= 4; s++) {
     const d = document.createElement("div"); d.className = "slot";
     d.innerHTML = `Slot ${s}<button class="btn">Save</button><button class="btn">Load</button>`;
@@ -2040,7 +2103,7 @@ try { if (!localStorage.getItem("pl-welcome-seen")) showWelcome(); } catch { sho
 // ---------- lifecycle ----------
 document.addEventListener("visibilitychange", () => {
   if (document.hidden && mode === "ds") { try { dsFrame()?.DS?.flushSave(); } catch {} }
-  else if (document.hidden && M && mode && mode !== "guest") sync(true);
+  else if (document.hidden && M && mode && mode !== "guest") { if (!ubAutoSave()) sync(true); }
 });
 addEventListener("pagehide", () => { if (M && mode && mode !== "guest") sync(true); });
 

@@ -5,7 +5,7 @@
 // from a 12-letter code. The encrypted file goes to the public relay (ntfy.sh) as an attachment, under
 // a topic name also made from the code. The other device types the code, finds the file, and unpacks it.
 // The relay only ever sees encrypted bytes, and deletes them after a few hours. Game files never move.
-import * as WORLD from "./world.js?v=2026.12.14-8";
+import * as WORLD from "./world.js?v=2026.12.17-1";
 
 const A32 = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // no 0/O, 1/I
 const STATES = "/data/states/", SKINS = "/data/skins/";
@@ -42,13 +42,21 @@ export function initProgress(D) {
   $("#deltaPick").onclick = () => $("#deltaInput").click();
   $("#deltaInput").onchange = async (e) => {
     const f = e.target.files?.[0];
-    if (!f) return;
-    let bytes;
-    try { bytes = await D.readFile(f); } catch (err) { e.target.value = ""; return toast("Couldn't read that file: " + err.message, 4000); }
     e.target.value = "";
-    if (bytes.length < 512) return toast("That file is too small to be a save", 4000);
-    picked = { bytes, name: f.name || "save.sav", info: WORLD.identifySave(bytes) };
-    renderDelta();
+    if (!f) return toast("No file was picked. Tap Choose save file and tap the save once.", 4000);
+    toast("Reading " + (f.name || "the save") + "…", 1500);
+    try {
+      const bytes = await D.readFile(f);
+      if (!bytes.length) return toast("That file is empty. If it's in iCloud Drive, open the Files app first so it downloads, then try again.", 6000);
+      if (bytes.length < 512) return toast(`That file is too small to be a save (${bytes.length} bytes)`, 4000);
+      picked = { bytes, name: f.name || "save.sav", info: WORLD.identifySave(bytes) };
+      renderDelta();
+      $("#deltaResult").scrollIntoView({ behavior: "smooth", block: "center" });
+    } catch (err) {
+      console.error(err);
+      picked = null;
+      toast("Couldn't read that save: " + (err?.message || err), 6000);
+    }
   };
   function renderDelta() {
     const box = $("#deltaResult");
@@ -65,7 +73,7 @@ export function initProgress(D) {
     const what = info?.unbound ? "Pokémon Unbound" : info?.fam === "frlg" ? "Pokémon FireRed or LeafGreen" : info?.fam === "e" ? "Pokémon Emerald" : info?.fam === "rs" ? "Pokémon Ruby or Sapphire" : info?.maybe?.length ? "Pokémon Ruby, Sapphire or Emerald" : null;
     box.append(el("b", "", what ? `A save from ${what}` : `A save file (${fmtMB(bytes.length)})`));
     const fam = info?.unbound ? "frlg" : info?.fam || info?.maybe?.[0];
-    const d = fam ? describe(bytes, fam, !!info?.unbound) : null;
+    let d = null; try { d = fam ? describe(bytes, fam, !!info?.unbound) : null; } catch (e) { console.warn("describe", e); }
     if (d) { box.append(el("p", "hint", d.text)); if (d.party) box.append(el("p", "hint", "Party: " + d.party)); }
     if (!games.length) { box.append(el("p", "hint", "Add the game first (under Games, saves & settings), then choose the save again.")); return; }
     if (!fit.length) {
@@ -83,7 +91,7 @@ export function initProgress(D) {
       now.textContent = "";
       if (D.isDS(g)) { if (D.dsSaves.has(g)) now.textContent = "This replaces the save you have for it here (a backup is kept)."; return; }
       if (!D.exists(saveOf(g))) { now.textContent = "There's no save for it here yet."; return; }
-      const mine = describe(D.M().FS.readFile(saveOf(g)), famOf(g), g === D.UB);
+      let mine = null; try { mine = describe(D.M().FS.readFile(saveOf(g)), famOf(g), g === D.UB); } catch {}
       now.textContent = mine ? `Your save here: ${mine.text}. It'll be replaced (a backup is kept).` : "This replaces the save you have for it here (a backup is kept).";
       if (mine && d && mine.hours > d.hours) now.textContent += " Careful: the one here has more play time.";
     };
