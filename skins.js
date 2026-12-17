@@ -159,7 +159,8 @@ export class SkinView {
   defaultScreen(vw, vh, top, L) {
     const sys = this.system || this.skin.system; // a skin for another console fits the game being played
     const ar = sys === "ds" ? 256 / 384 : sys === "gbc" ? 10 / 9 : 3 / 2;
-    const room = top > 60 && !L.translucent ? { x: 0, y: 0, w: vw, h: top } : { x: 0, y: 0, w: vw, h: L.orientation === "portrait" ? vw / ar : vh };
+    const t0 = this.safeTop || 0, pad = this.screenPad || 0; // clear of the notch; a little margin if asked
+    const room = top > 60 + t0 && !L.translucent ? { x: pad, y: t0 + pad, w: vw - pad * 2, h: top - t0 - pad * 2 } : { x: 0, y: t0, w: vw, h: L.orientation === "portrait" ? vw / ar : vh - t0 };
     const w = Math.min(room.w, room.h * ar), h = w / ar;
     return { x: room.x + (room.w - w) / 2, y: room.y + (room.h - h) / 2, w, h };
   }

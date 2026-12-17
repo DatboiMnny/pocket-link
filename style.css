@@ -974,3 +974,7 @@ html.playing #app{padding-top:0;padding-bottom:0}
 html.playing .view.play{height:100dvh;margin:0;padding-top:env(safe-area-inset-top);border-radius:0}
 html.playing .view.play.ds{border-radius:0}
 html.playing .view.split{height:100dvh;padding-top:env(safe-area-inset-top)}
+/* Pocket Link's own pixel controller: the felt behind everything, the game in a gold frame */
+.view.play.skin.pixelskin.active{background:var(--felt) 0 0/96px 96px,var(--felt-c)}
+.view.play.pixelskin .skinlayer .skinitem.down{opacity:1;transform:translateY(2px);filter:brightness(.78)}
+.view.play.pixelskin .skinlayer .skinart img,.view.play.pixelskin .skinlayer .skinitem img{image-rendering:pixelated}

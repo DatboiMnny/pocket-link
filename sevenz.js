@@ -2,7 +2,7 @@
 // Handles the usual ways 7-Zip packs a file: LZMA, LZMA2 or no compression ("copy"), solid or not,
 // with compressed headers. The game comes out in pieces (to a sink like the patcher's), so even a
 // 512 MB DS game never sits in memory whole. Written from 7-Zip's public format description (7zFormat.txt).
-import { Lzma } from "./xz.js?v=2026.12.17-5";
+import { Lzma } from "./xz.js?v=2026.12.17-8";
 
 export class ArchiveError extends Error {}
 export const is7z = (b) => b.length >= 6 && b[0] === 0x37 && b[1] === 0x7a && b[2] === 0xbc && b[3] === 0xaf && b[4] === 0x27 && b[5] === 0x1c;
