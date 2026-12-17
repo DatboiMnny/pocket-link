@@ -7,8 +7,8 @@
 // patch's own checksum (usually a slightly different copy of the game); the caller decides
 // whether to keep it, like the "checksum validation" switch in desktop patchers.
 
-import { XzStream } from "./xz.js?v=2026.12.17-8";
-import { undjw } from "./djw.js?v=2026.12.17-8";
+import { XzStream } from "./xz.js?v=2026.12.17-9";
+import { undjw } from "./djw.js?v=2026.12.17-9";
 
 export class PatchError extends Error {}
 

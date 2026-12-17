@@ -1,22 +1,22 @@
 // Pocket Link: a GBA player with link cable support, built on mGBA's WebAssembly core.
 // Game files are chosen by the user and stay in this browser's storage (IndexedDB). Nothing is uploaded.
 import mGBA from "./vendor/mgba/mgba.wrapper.js";
-import * as DSS from "./ds-store.js?v=2026.12.17-8";
-import * as WORLD from "./world.js?v=2026.12.17-8";
-import { createWorldMap } from "./worldmap.js?v=2026.12.17-8";
-import { SPECIES } from "./species.js?v=2026.12.17-8";
-import { initFriends } from "./friends.js?v=2026.12.17-8";
-import { initProgress } from "./progress.js?v=2026.12.17-8";
-import { quickStart, quickStartGames, cleanName, QuickStartError } from "./quickstart.js?v=2026.12.17-8";
-import { haptic, hapticsSupported, hapticLevel, setHapticLevel } from "./haptics.js?v=2026.12.17-8";
-import { captureWasmMemory, createGbaMemory } from "./gbamem.js?v=2026.12.17-8";
-import { patchShinyOdds, createShinyWatch, SHINY_ODDS } from "./shiny.js?v=2026.12.17-8";
-import { createTogether } from "./together.js?v=2026.12.17-8";
-import { applyPatch, patchKind, PatchError } from "./patch.js?v=2026.12.17-8";
-import { is7z, extract7z, ArchiveError } from "./sevenz.js?v=2026.12.17-8";
-import { readSkin, SkinView, SkinError, SYSTEM_NAMES, OWN_SYSTEMS } from "./skins.js?v=2026.12.17-8";
-import { createCardTable, feltDataURL } from "./cardtable.js?v=2026.12.17-8";
-import { pixelSkin } from "./pixelskin.js?v=2026.12.17-8";
+import * as DSS from "./ds-store.js?v=2026.12.17-9";
+import * as WORLD from "./world.js?v=2026.12.17-9";
+import { createWorldMap } from "./worldmap.js?v=2026.12.17-9";
+import { SPECIES } from "./species.js?v=2026.12.17-9";
+import { initFriends } from "./friends.js?v=2026.12.17-9";
+import { initProgress } from "./progress.js?v=2026.12.17-9";
+import { quickStart, quickStartGames, cleanName, QuickStartError } from "./quickstart.js?v=2026.12.17-9";
+import { haptic, hapticsSupported, hapticLevel, setHapticLevel } from "./haptics.js?v=2026.12.17-9";
+import { captureWasmMemory, createGbaMemory } from "./gbamem.js?v=2026.12.17-9";
+import { patchShinyOdds, createShinyWatch, SHINY_ODDS } from "./shiny.js?v=2026.12.17-9";
+import { createTogether } from "./together.js?v=2026.12.17-9";
+import { applyPatch, patchKind, PatchError } from "./patch.js?v=2026.12.17-9";
+import { is7z, extract7z, ArchiveError } from "./sevenz.js?v=2026.12.17-9";
+import { readSkin, SkinView, SkinError, SYSTEM_NAMES, OWN_SYSTEMS } from "./skins.js?v=2026.12.17-9";
+import { createCardTable, feltDataURL } from "./cardtable.js?v=2026.12.17-9";
+import { pixelSkin, pixelKey } from "./pixelskin.js?v=2026.12.17-9";
 
 captureWasmMemory(); // must run before the emulator starts, so the shiny alert can read the game
 
@@ -24,7 +24,7 @@ const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const BUTTONS = ["a", "b", "select", "start", "right", "left", "up", "down", "r", "l"];
 const GAMES = "/data/games/", SAVES = "/data/saves/", LINKDIR = "/data/link/";
-const VERSION = "2026.12.17-8";
+const VERSION = "2026.12.17-9";
 const PEER_PREFIX = "pocketlink-";
 // Optional self-hosted PeerJS server: ?peerserver=host:port (used for testing). Default is the free PeerJS cloud.
 const PEER_OPTS = (() => {
@@ -772,7 +772,7 @@ const table = createCardTable($("#table"), { levels: tableLevel, active: () => !
 document.documentElement.style.setProperty("--felt", `url(${feltDataURL()})`);
 table.show("home");
 // draw the pixel controller while you're on the home screen, so it's ready when a game starts
-(window.requestIdleCallback || ((f) => setTimeout(f, 1500)))(() => { if (ctrlStyle === "pixel") pixelSkin().catch((e) => console.warn("controller", e)); }, { timeout: 4000 });
+(window.requestIdleCallback || ((f) => setTimeout(f, 1500)))(() => { if (ctrlStyle === "pixel") pixelSkin(...playArea()).catch((e) => console.warn("controller", e)); }, { timeout: 4000 });
 $("#mapBtn").onclick = () => $("#startBtn").onclick();
 // Settings: games, saves, skins and options, one tab at a time
 function openSettings(tab = "games") {
@@ -1813,7 +1813,9 @@ $("#ffBtn").onclick = $("#dsFfBtn").onclick = () => setFF(ff === 1 ? 2 : ff === 
 // Which one is on is remembered per system (GBA, Game Boy Color, DS).
 const SKINS = "/data/skins/", SKIN_INDEX = SKINS + "index.json";
 const skinCache = new Map();
-let skinView = null, dsSkinLayout = "";
+let skinView = null, dsSkinLayout = "", skinGen = 0;
+// the size of the play area (the screen less the notch and home bar)
+function playArea() { const d = document.createElement("div"); d.style.cssText = "position:fixed;visibility:hidden;left:env(safe-area-inset-left);right:env(safe-area-inset-right);top:env(safe-area-inset-top);bottom:env(safe-area-inset-bottom)"; document.body.append(d); const r = [d.clientWidth, d.clientHeight]; d.remove(); return r; }
 const gameSystem = () => (mode === "ds" ? "ds" : mode === "single" && session?.game ? (/\.gbc?$/i.test(session.game) ? "gbc" : "gba") : null);
 const skinPref = (sys) => { try { return (sys && localStorage.getItem("pl-skin-" + sys)) || ""; } catch { return ""; } };
 const setSkinPref = (sys, f) => { if (!sys) return; try { f ? localStorage.setItem("pl-skin-" + sys, f) : localStorage.removeItem("pl-skin-" + sys); } catch {} };
@@ -1854,22 +1856,28 @@ async function applySkin() {
   const own = !file && sys && sys !== "ds" && ctrlStyle === "pixel";
   if (!file && !own) { if (mode === "ds") fitDS(); else applyCtrl(); return; }
   let sk;
-  try { sk = file ? await loadSkin(file) : await pixelSkin(); }
+  const view = mode === "ds" ? $("#dsplay") : $("#play");
+  if (mode !== "ds") { cancelAnimationFrame(bgRaf); bgRaf = 0; view.classList.remove("full", "zoom"); }
+  view.classList.add("skin");
+  const layer = view.querySelector(".skinlayer");
+  // Pocket Link's own controller is drawn for the play area's exact shape
+  try { sk = file ? await loadSkin(file) : await pixelSkin(layer.clientWidth || playArea()[0], layer.clientHeight || playArea()[1]); }
   catch (e) {
     console.warn(e);
+    dropSkin();
     if (file) setSkinPref(sys, "");
     toast("Couldn't load " + (file ? "that skin" : "the controller") + ": " + (e?.message || e), 4000);
     if (!file) { ctrlStyle = "classic"; applyCtrl(); }
     return;
   }
   if (gameSystem() !== sys) return; // the game changed meanwhile
-  const view = mode === "ds" ? $("#dsplay") : $("#play");
-  if (mode !== "ds") { cancelAnimationFrame(bgRaf); bgRaf = 0; view.classList.remove("full", "zoom"); }
-  view.classList.add("skin");
   view.classList.toggle("pixelskin", !!sk.builtIn);
-  const layer = view.querySelector(".skinlayer");
+  const my = ++skinGen;
   skinView = new SkinView({
     skin: sk, layer, vibrate, kick: kickAudio, system: sys, safeTop: safeTop(), screenPad: sk.builtIn ? 14 : 0,
+    fill: !!sk.builtIn, near: sk.builtIn ? 36 : 0,
+    // turned or resized into a different shape: draw the controller again for it
+    onResize: sk.builtIn ? (w, h) => { if (pixelKey(w, h) !== sk.key) setTimeout(() => { if (my === skinGen) applySkin(); }, 0); } : null,
     onInput: skinInput,
     onScreen: (rects) => {
       const wrap = view.querySelector(mode === "ds" ? ".dswrap" : ".screenwrap");
@@ -1886,7 +1894,7 @@ async function applySkin() {
   });
   try { skinView.layout(); }
   catch (e) { toast(e.message, 4000); dropSkin(); if (mode === "ds") fitDS(); return; }
-  view.classList.toggle("nomenu", !skinView.items.some((i) => i.buttons.includes("menu")));
+  view.classList.toggle("nomenu", !(skinView.items || []).some((i) => i.buttons.includes("menu")));
 }
 const SKIN_BUTTONS = new Set(["a", "b", "l", "r", "start", "select", "up", "down", "left", "right", "x", "y"]);
 function skinInput(n, down) {

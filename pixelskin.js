@@ -1,10 +1,10 @@
-// Pocket Link's own controller: a pixel-art clamshell handheld in the cards' gold, drawn here pixel by
+// Pocket Link's own controller: a pixel-art handheld in the cards' gold, drawn here pixel by
 // pixel and lit like a 3D object. Every part is a shape with a height (domed buttons, a bevelled body,
-// sunken recesses, a rounded hinge); each pixel is shaded by how it faces a light at the top left, then
+// sunken recesses); each pixel is shaded by how it faces a light at the top left, then
 // snapped to a small colour ramp with ordered dithering, so it stays pixel art. Raised parts cast
-// shadows. The game sits in a dark bezel on the top half; the bottom half has the D-pad in a
-// rounded-diamond recess, A and B in a tilted capsule, a speaker grille, round Start, Select and Menu
-// buttons and a power light; L and R sit on the hinge.
+// shadows. It's drawn for the exact shape of your screen: in portrait the game runs edge to edge
+// across the top and the controls fill the rest; in landscape the game sits in the middle, as big as
+// the D-pad and A/B either side allow.
 //
 // It's built as a Delta skin in memory (info.json and PNGs), so the same skin code draws it, places the
 // game and turns touches into presses. One art pixel per layout unit; 3 image pixels per unit.
@@ -167,16 +167,6 @@ function led(a, x, y) {
 const box = (f, m = 4) => [Math.floor(f[0] - m), Math.floor(f[1] - m), Math.ceil(f[0] + f[2] + m), Math.ceil(f[1] + f[3] + m)];
 const centre = (f) => [f[0] + f[2] / 2, f[1] + f[3] / 2];
 
-// Portrait: the whole screen is the handheld (360 x 780 units).
-const P = {
-  size: [360, 780], screen: [34, 72, 292, 195],
-  items: {
-    l: [10, 386, 86, 32], r: [264, 386, 86, 32],
-    menu: [162, 440, 36, 36], ff: [296, 442, 46, 24],
-    dpad: [28, 500, 126, 126], a: [270, 518, 62, 62], b: [204, 576, 62, 62],
-    select: [132, 682, 32, 32], start: [196, 682, 32, 32],
-  },
-};
 function bodyCommon(a, items, buttonsOn) {
   // recesses for the controls, then the shadows the buttons cast into them
   const [dx, dy] = centre(items.dpad), dr = items.dpad[2] / 2 + 12;
@@ -191,55 +181,90 @@ function bodyCommon(a, items, buttonsOn) {
     a.shadow(sd, 2, 3, 0.6, box(f, 2));
   }
 }
-function drawPortrait() {
-  const [W, H] = P.size, a = new Art(W, H);
-  a.shape(sdRRect(1, 1, W - 1, 382, 18), { ramp: "gold", size: 7, height: 6 });
-  a.shape(sdRRect(1, 412, W - 1, H - 1, 22), { ramp: "gold", size: 8, height: 6, bbox: [0, 410, W - 1, H - 1] });
-  // the hinge: a rounded barrel across the middle, with sockets for L and R at its ends
-  a.shape(sdRRect(14, 374, W - 14, 422, 8), { ramp: "gold", profile: "barrel", flat: 0.48, bbox: [12, 372, W - 12, 424] });
-  a.shape(sdRRect(104, 380, W - 104, 416, 8), { ramp: "gold", profile: "barrel", flat: 0.6, bbox: [102, 378, W - 102, 418] });
-  for (let x = 114; x < W - 114; x += 7) for (let y = 384; y < 412; y++) { a.set(x, y, RGB.gold[2]); a.set(x + 1, y, RGB.gold[6]); }
-  // the screen in a dark bezel
-  const [sx, sy, sw, sh] = P.screen;
-  a.shape(sdRRect(sx - 14, sy - 14, sx + sw + 14, sy + sh + 14, 10), { ramp: "gold", profile: "dish", size: 4, height: 4, outline: false, bbox: [sx - 16, sy - 16, sx + sw + 16, sy + sh + 16] });
-  a.shape(sdRRect(sx - 11, sy - 11, sx + sw + 11, sy + sh + 11, 8), { ramp: "bezel", size: 6, height: 4, flat: 0.5, bbox: [sx - 12, sy - 12, sx + sw + 12, sy + sh + 12] });
-  a.shape(sdRRect(sx - 3, sy - 3, sx + sw + 3, sy + sh + 3, 3), { ramp: "bezel", profile: "dish", size: 3, height: 3, outline: false, flat: 0.3, bbox: [sx - 4, sy - 4, sx + sw + 4, sy + sh + 4] });
+
+// The controller is drawn for the shape of your screen, so nothing is cropped or letterboxed and the
+// game gets as much room as the controls allow.
+// Portrait: 360 units wide, as tall as your screen. The game runs edge to edge across the top; the
+// controls fill everything below it.
+const r2 = (v) => Math.round(v);
+function portraitLayout(H) {
+  const W = 360, ctrl = 300; // the least height the controls need
+  const sh = Math.min(240, H - ctrl), sw = r2(sh * 1.5), full = sw >= W - 1;
+  const screen = full ? [0, 0, W, 240] : [r2((W - sw) / 2), 12, sw, r2(sh)];
+  const top = screen[1] + screen[3] + (full ? 10 : 18), bottom = H - 6;
+  const y1 = top + 6;                       // L, Menu, R
+  const yb = bottom - 58;                   // Select, Start, fast forward
+  const midTop = y1 + 44, midBot = yb - 10, cy = r2((midTop + midBot) / 2);
+  const k = Math.max(0.78, Math.min(1.1, (midBot - midTop) / 210));
+  const D = r2(Math.min(140, 128 * k)), S = r2(Math.min(70, 64 * k));
+  const ax = 330 - S, bx = ax - r2(S * 1.08), ay = cy - r2(S * 0.78), by = ay + r2(S * 0.92);
+  return {
+    size: [W, H], screen, full, top, cy,
+    items: {
+      l: [6, y1, 100, 36], r: [W - 106, y1, 100, 36],
+      menu: [162, y1, 36, 36],
+      dpad: [r2(96 - D / 2), cy - r2(D / 2), D, D], a: [ax, ay, S, S], b: [bx, by, S, S],
+      select: [118, yb, 34, 34], start: [208, yb, 34, 34], ff: [W - 62, yb + 6, 48, 24],
+    },
+  };
+}
+function drawPortrait(P) {
+  const [W, H] = P.size, a = new Art(W, H), [sx, sy, sw, sh] = P.screen;
+  a.shape(sdRRect(1, P.full ? -30 : 1, W - 1, H - 1, 22), { ramp: "gold", size: 8, height: 6 });
+  if (P.full) {
+    // the game runs edge to edge; a dark lip under it, then the body
+    a.shape(sdRRect(-10, sy + sh - 20, W + 10, sy + sh + 6, 6), { ramp: "bezel", size: 4, height: 4, flat: 0.5, outline: false, bbox: [0, sy + sh - 2, W - 1, sy + sh + 7] });
+    a.shadow(sdRRect(-10, -20, W + 10, sy + sh + 6, 6), 0, 3, 0.62, [0, sy + sh, W - 1, sy + sh + 8]);
+  } else {
+    a.shape(sdRRect(sx - 10, sy - 10, sx + sw + 10, sy + sh + 10, 8), { ramp: "bezel", size: 6, height: 4, flat: 0.5, bbox: [sx - 11, sy - 11, sx + sw + 11, sy + sh + 11] });
+  }
   a.hole(sx, sy, sw, sh);
-  engraveText(a, "POCKET LINK", W / 2, sy + sh + 26, 2, "gold", 2, 7);
-  for (const [x, y] of [[16, 16], [W - 17, 16], [16, 366], [W - 17, 366], [18, 430], [W - 19, 430], [18, H - 19], [W - 19, H - 19]]) rivet(a, x, y);
-  bodyCommon(a, P.items, Object.keys(P.items));
-  speaker(a, 176, 540, 3, 4, 10);
-  engraveText(a, "MENU", W / 2, P.items.menu[1] + 44, 2, "gold", 2, 7);
-  engraveText(a, "SELECT", centre(P.items.select)[0], P.items.select[1] + 42, 2, "gold", 2, 7);
-  engraveText(a, "START", centre(P.items.start)[0], P.items.start[1] + 42, 2, "gold", 2, 7);
-  led(a, W - 8, 470);
+  const it = P.items;
+  bodyCommon(a, it, Object.keys(it));
+  // the speaker between the D-pad and A/B, the name along the bottom
+  const spx = r2((it.dpad[0] + it.dpad[2] + it.b[0]) / 2) - 10;
+  if (it.b[0] - (it.dpad[0] + it.dpad[2]) > 46) speaker(a, spx, P.cy - 34, 3, 3, 10);
+  engraveText(a, "MENU", W / 2, it.menu[1] + 42, 2, "gold", 2, 7);
+  engraveText(a, "SELECT", centre(it.select)[0], it.select[1] + 40, 2, "gold", 2, 7);
+  engraveText(a, "START", centre(it.start)[0], it.start[1] + 40, 2, "gold", 2, 7);
+  if (it.select[1] - (it.dpad[1] + it.dpad[3]) > 40) engraveText(a, "POCKET LINK", W / 2, it.select[1] - 26, 2, "gold", 2, 7);
+  for (const [x, y] of [[16, H - 17], [W - 17, H - 17]]) rivet(a, x, y, 5);
+  led(a, W - 8, P.cy - 60);
   return a.toCanvas();
 }
 
-// Landscape: the game in the middle of a wide body, the controls either side (780 x 360 units).
-const L = {
-  size: [780, 360], screen: [186, 36, 408, 272],
-  items: {
-    l: [12, 10, 112, 34], r: [656, 10, 112, 34],
-    menu: [36, 292, 34, 34], ff: [698, 60, 46, 24],
-    dpad: [34, 114, 122, 122], a: [690, 124, 60, 60], b: [626, 184, 60, 60],
-    select: [112, 292, 34, 34], start: [672, 292, 34, 34],
-  },
-};
-function drawLandscape() {
-  const [W, H] = L.size, a = new Art(W, H);
+// Landscape: 360 units tall, as wide as your screen. The game takes the middle at the biggest size
+// that leaves room for the D-pad on the left and A/B on the right.
+function landscapeLayout(W) {
+  const H = 360;
+  let C = Math.max(130, Math.min(176, (W - 540) / 2));
+  let sw = W - 2 * C, sh = sw / 1.5;
+  if (sh > H) { sh = H; sw = 540; C = (W - sw) / 2; }
+  C = r2(C); sw = W - 2 * C; sh = r2(Math.min(H, sw / 1.5));
+  const screen = [C, r2((H - sh) / 2), sw, sh];
+  const lc = r2((C - 4) / 2), rc = W - lc;
+  const D = r2(Math.min(124, 2 * lc - 30)), S = r2(Math.min(58, (C - 28) / 2.04));
+  const bx = W - C + 14, ax = bx + r2(S * 1.04), ay = 150 - r2(S / 2), by = ay + r2(S * 0.95);
+  const bw = Math.min(C - 22, 116);
+  return {
+    size: [W, H], screen, C,
+    items: {
+      l: [lc - r2(bw / 2), 10, bw, 34], r: [rc - r2(bw / 2), 10, bw, 34], menu: [lc - 50, 300, 34, 34],
+      dpad: [lc - r2(D / 2), 186 - r2(D / 2), D, D], a: [ax, ay, S, S], b: [bx, by, S, S],
+      select: [lc + 14, 300, 34, 34], start: [rc - 17, 300, 34, 34], ff: [rc - 24, 64, 48, 24],
+    },
+  };
+}
+function drawLandscape(G) {
+  const [W, H] = G.size, a = new Art(W, H), [sx, sy, sw, sh] = G.screen;
   a.shape(sdRRect(1, 1, W - 1, H - 1, 22), { ramp: "gold", size: 8, height: 6 });
-  const [sx, sy, sw, sh] = L.screen;
-  a.shape(sdRRect(sx - 16, sy - 16, sx + sw + 16, sy + sh + 16, 10), { ramp: "gold", profile: "dish", size: 4, height: 4, outline: false, bbox: [sx - 18, sy - 18, sx + sw + 18, sy + sh + 18] });
-  a.shape(sdRRect(sx - 12, sy - 12, sx + sw + 12, sy + sh + 12, 8), { ramp: "bezel", size: 6, height: 4, flat: 0.5, bbox: [sx - 13, sy - 13, sx + sw + 13, sy + sh + 13] });
-  a.shape(sdRRect(sx - 3, sy - 3, sx + sw + 3, sy + sh + 3, 3), { ramp: "bezel", profile: "dish", size: 3, height: 3, outline: false, flat: 0.3, bbox: [sx - 4, sy - 4, sx + sw + 4, sy + sh + 4] });
+  a.shape(sdRRect(sx - 7, sy - 7, sx + sw + 7, sy + sh + 7, 6), { ramp: "bezel", size: 5, height: 4, flat: 0.5, bbox: [sx - 8, sy - 8, sx + sw + 8, sy + sh + 8] });
   a.hole(sx, sy, sw, sh);
-  for (const [x, y] of [[sx - 26, 16], [sx + sw + 25, 16], [sx - 26, H - 17], [sx + sw + 25, H - 17]]) rivet(a, x, y);
-  bodyCommon(a, L.items, Object.keys(L.items));
-  speaker(a, 640, 262, 4, 2, 10);
-  engraveText(a, "MENU", centre(L.items.menu)[0], L.items.menu[1] - 16, 2, "gold", 2, 7);
-  engraveText(a, "SELECT", centre(L.items.select)[0], L.items.select[1] - 16, 2, "gold", 2, 7);
-  engraveText(a, "START", centre(L.items.start)[0], L.items.start[1] - 16, 2, "gold", 2, 7);
+  const it = G.items;
+  bodyCommon(a, it, Object.keys(it));
+  engraveText(a, "MENU", centre(it.menu)[0], it.menu[1] - 16, 2, "gold", 2, 7);
+  engraveText(a, "SELECT", centre(it.select)[0], it.select[1] - 16, 2, "gold", 2, 7);
+  engraveText(a, "START", centre(it.start)[0], it.start[1] - 16, 2, "gold", 2, 7);
   led(a, 6, H / 2 - 6);
   return a.toCanvas();
 }
@@ -264,17 +289,24 @@ async function buttons(files, prefix, items) {
   return out;
 }
 
-let built = null;
-export function pixelSkin() {
-  return (built ||= (async () => {
-    const files = new Map();
-    await tick(); const pc = drawPortrait(); await tick(); files.set("p_bg.png", await toPNG(pc));
-    await tick(); const lc = drawLandscape(); await tick(); files.set("l_bg.png", await toPNG(lc));
+// The size the controller is drawn at for a play area of vw x vh pixels (rounded, so small changes
+// reuse it; the skin code stretches it the last pixel or two to fit exactly).
+export function pixelKey(vw, vh) {
+  if (!vw || !vh) { vw = innerWidth; vh = innerHeight; }
+  return vh >= vw ? "p" + Math.max(560, Math.min(1000, Math.round((360 * vh) / vw / 4) * 4)) : "l" + Math.max(560, Math.min(1000, Math.round((360 * vw) / vh / 4) * 4));
+}
+const built = new Map();
+export function pixelSkin(vw, vh) {
+  const key = pixelKey(vw, vh);
+  if (!built.has(key)) built.set(key, (async () => {
+    const files = new Map(), port = key[0] === "p", n = +key.slice(1);
+    const G = port ? portraitLayout(n) : landscapeLayout(n);
+    await tick(); const c = port ? drawPortrait(G) : drawLandscape(G); await tick(); files.set("bg.png", await toPNG(c));
     const frame = ([x, y, w, h]) => ({ x, y, width: w, height: h });
-    const portrait = { assets: { resizable: "p_bg.png" }, mappingSize: { width: P.size[0], height: P.size[1] }, gameScreenFrame: frame(P.screen), items: await buttons(files, "p", P.items) };
-    const landscape = { assets: { resizable: "l_bg.png" }, mappingSize: { width: L.size[0], height: L.size[1] }, gameScreenFrame: frame(L.screen), items: await buttons(files, "l", L.items) };
+    const rep = { assets: { resizable: "bg.png" }, mappingSize: { width: G.size[0], height: G.size[1] }, gameScreenFrame: frame(G.screen), items: await buttons(files, "b", G.items) };
     const info = { name: "Pocket Link", identifier: "app.pocketlink.pixel", gameTypeIdentifier: "com.rileytestut.delta.game.gba",
-      representations: { iphone: { standard: { portrait, landscape }, edgeToEdge: { portrait, landscape } } } };
-    return { name: "Pocket Link", id: info.identifier, system: "gba", info, files, builtIn: true };
-  })());
+      representations: { iphone: { standard: { [port ? "portrait" : "landscape"]: rep } } } };
+    return { name: "Pocket Link", id: info.identifier, system: "gba", info, files, builtIn: true, key };
+  })().catch((e) => { built.delete(key); throw e; }));
+  return built.get(key);
 }

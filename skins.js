@@ -79,7 +79,7 @@ const asNum = (v) => (typeof v === "number" && isFinite(v) ? v : 0);
 const rect = (f) => f && { x: asNum(f.x), y: asNum(f.y), w: asNum(f.width), h: asNum(f.height) };
 
 // Draws a skin into `layer` and handles its buttons.
-// opts: { skin, layer, onInput(name, down), onScreen(rects, layout) , vibrate() }
+// opts: { skin, layer, onInput(name, down), onScreen(rects, layout), vibrate(), fill, near (px: a touch this close to a button presses it) }
 export class SkinView {
   constructor(opts) {
     Object.assign(this, opts);
@@ -93,14 +93,18 @@ export class SkinView {
     this.touches = new Map(); // pointerId -> Set of inputs held by that finger
     this.held = new Map();    // input -> how many fingers hold it
     this.renderKey = "";
-    const on = (t, f) => { this.layer.addEventListener(t, f, { passive: false }); };
+    this.ac = new AbortController(); // so a skin that is taken off stops listening
+    const on = (t, f) => { this.layer.addEventListener(t, f, { passive: false, signal: this.ac.signal }); };
     on("pointerdown", (e) => this.pointer(e, "down"));
     on("pointermove", (e) => this.pointer(e, "move"));
     on("pointerup", (e) => this.pointer(e, "up"));
     on("pointercancel", (e) => this.pointer(e, "up"));
     on("contextmenu", (e) => e.preventDefault());
+    // lay out again whenever the play area changes size (rotating, the browser's bars coming and going)
+    if (window.ResizeObserver) { this.ro = new ResizeObserver(() => { const k = this.layer.clientWidth + "x" + this.layer.clientHeight; if (k !== this.sizeKey) { try { this.layout(); } catch {} } }); this.ro.observe(this.layer); }
   }
   destroy() {
+    this.ro?.disconnect(); this.ac.abort();
     this.releaseAll();
     this.layer.replaceChildren();
     for (const u of this.urls) URL.revokeObjectURL(u);
@@ -117,14 +121,19 @@ export class SkinView {
   layout() {
     const vw = this.layer.clientWidth, vh = this.layer.clientHeight;
     if (!vw || !vh) return;
+    this.sizeKey = vw + "x" + vh;
+    this.onResize?.(vw, vh);
     const L = pickLayout(this.skin.info, vw, vh);
     if (!L) throw new SkinError("That skin has no layout Pocket Link can use.");
     this.L = L;
     const mw = asNum(L.mappingSize.width), mh = asNum(L.mappingSize.height);
     // the skin keeps its shape: as big as fits, sitting at the bottom (like Delta)
-    const s = Math.min(vw / mw, vh / mh), w = mw * s, h = mh * s, ox = (vw - w) / 2, oy = vh - h;
+    // (a skin drawn for this screen's shape, like Pocket Link's own, fills it exactly)
+    let sx = Math.min(vw / mw, vh / mh), sy = sx;
+    if (this.fill && Math.abs(vw / mw / (vh / mh) - 1) < 0.04) { sx = vw / mw; sy = vh / mh; }
+    const s = Math.min(sx, sy), w = mw * sx, h = mh * sy, ox = (vw - w) / 2, oy = vh - h;
     this.map = { s, ox, oy, w, h };
-    const toPx = (f) => f && { x: ox + f.x * s, y: oy + f.y * s, w: f.w * s, h: f.h * s };
+    const toPx = (f) => f && { x: ox + f.x * sx, y: oy + f.y * sy, w: f.w * sx, h: f.h * sy };
     this.art.style.cssText = `left:${ox}px;top:${oy}px;width:${w}px;height:${h}px`;
     this.layer.classList.toggle("translucent", !!L.translucent);
     this.drawArt(L, w, h);
@@ -231,7 +240,14 @@ export class SkinView {
   // what a finger at (x, y) presses: the button it's on (its real frame wins over extended edges)
   inputsAt(x, y) {
     const inside = (r) => r && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
-    const it = this.items.find((i) => inside(i.frame)) || this.items.find((i) => inside(i.hit));
+    let it = this.items.find((i) => inside(i.frame)) || this.items.find((i) => inside(i.hit));
+    if (!it && this.near) { // a finger that just misses: the closest button, if it's close
+      let best = Infinity;
+      for (const i of this.items) {
+        const f = i.frame, d = Math.hypot(Math.max(f.x - x, 0, x - f.x - f.w), Math.max(f.y - y, 0, y - f.y - f.h));
+        if (d < best && d < this.near) { best = d; it = i; }
+      }
+    }
     if (!it) return { set: new Set(), item: null };
     if (!it.dirs) return { set: new Set(it.buttons), item: it };
     return this.dirsOf(it, x, y);
@@ -255,7 +271,12 @@ export class SkinView {
     if (kind === "down") { try { this.layer.setPointerCapture(e.pointerId); } catch {} this.kick?.(); }
     if (kind === "move" && !this.touches.has(e.pointerId)) return;
     const prev = this.touches.get(e.pointerId) || { set: new Set(), item: null };
-    const next = kind === "up" ? { set: new Set(), item: null } : (prev.item?.dirs && kind === "move" ? this.dirsOf(prev.item, x, y) : this.inputsAt(x, y)) // a finger that starts on a D-pad keeps steering it;
+    // a finger that starts on a D-pad keeps steering it; one on a button can slide onto the next button
+    // (A to B), and drifting a little off it doesn't let go
+    let next;
+    if (kind === "up") next = { set: new Set(), item: null };
+    else if (kind === "move" && prev.item?.dirs) next = this.dirsOf(prev.item, x, y);
+    else { next = this.inputsAt(x, y); if (kind === "move" && !next.item && prev.item) next = prev; }
     for (const n of prev.set) if (!next.set.has(n)) this.release(n);
     let pressed = false;
     for (const n of next.set) if (!prev.set.has(n)) { this.hold(n); pressed = true; }
