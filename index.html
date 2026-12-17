@@ -11,7 +11,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-64.png" type="image/png">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="style.css?v=2026.12.17-2">
+<link rel="stylesheet" href="style.css?v=2026.12.17-4">
 <!-- GitHub Pages can't send the headers the emulator's threads need; this service worker adds them. -->
 <script src="coi-serviceworker.js"></script>
 </head>
@@ -28,9 +28,11 @@
     <div id="bootMsg" class="glass notice">Starting the emulator…</div>
 
     <div id="table"></div>
-    <div class="homerow">
-      <button class="pixbtn" id="mapBtn"><b>World map</b><small id="mapSub">Fast travel</small></button>
-      <button class="pixbtn" id="progressBtn"><b>Your progress</b><small>Delta saves, sync</small></button>
+    <div class="homegrid">
+      <button class="pixtile" id="mapBtn"><img src="art/ic-map.png" alt=""><b>World map</b><small id="mapSub">Fast travel</small></button>
+      <button class="pixtile" id="progressBtn"><img src="art/ic-progress.png" alt=""><b>Progress</b><small>Sync &amp; Delta saves</small></button>
+      <button class="pixtile" id="linkBtn"><img src="art/ic-link.png" alt=""><b>Link cable</b><small>Trade &amp; battle</small></button>
+      <button class="pixtile" id="setBtn"><img src="art/ic-settings.png" alt=""><b>Settings</b><small>Games, saves, skins</small></button>
     </div>
 
     <button class="startbtn" id="startBtn" hidden><span>START</span><small id="startSub">Open the world map</small></button>
@@ -40,29 +42,14 @@
 
     <button class="hackbtn" id="ubBtn" hidden><img class="hackart" src="art/unbound.jpg" alt=""><span><b>Play Pokémon Unbound</b><small id="ubSub">Fan-made FireRed with a new region. Set up once with your own game</small></span></button>
 
-    <div class="glass card">
+    <div class="glass card" hidden><!-- the Link cable tile opens these -->
       <div class="card-head"><h2>Link cable</h2></div>
       <p class="hint">Trade and battle, like plugging in a real link cable.</p>
       <div class="grid2">
         <button class="tile" id="linkLocalBtn"><b>On this device</b><span>Two saves, one phone. Take turns or play face to face.</span></button>
         <button class="tile" id="linkOnlineBtn"><b>Online with a friend</b><span>Host on your phone, your friend joins with a code.</span></button>
       </div>
-    </div>
-
-    <details class="manage" id="manageBox">
-    <summary class="managesum">Games, saves &amp; settings</summary>
-    <div class="glass card need" id="needCard">
-      <details id="needBox" open>
-      <summary class="h2sum"><h2>What you need</h2></summary>
-      <p class="hint">One of these games, as a <b>.gba</b> (Game Boy Advance) or <b>.nds</b> (Nintendo DS) file, from a copy you own (for example backed up from your own cartridge). Pocket Link doesn't include or download games.</p>
-      <div class="games" id="needGames"></div>
-      <ol>
-        <li><b>Get your game file</b> onto this phone (Files app, Downloads, iCloud or Google Drive all work).</li>
-        <li>Tap <b>Add game</b> below and pick it. It's saved on this phone, so you only do this once.</li>
-        <li>Tap <b>Play</b>. Linking with a friend? Use the same language version (e.g. both English).</li>
-      </ol>
-      <p class="hint">Joining a friend's game online? <b>You don't need a game file at all.</b> Tap “Online with a friend” → Join.</p>
-      <details>
+      <details class="linkinfo">
         <summary>Which games link together?</summary>
         <p>FireRed ⇄ LeafGreen: trade and battle once you reach the Cable Club (2F of any Pokémon Center).<br>
         Ruby ⇄ Sapphire ⇄ Emerald: same, from the Cable Club.<br>
@@ -70,33 +57,60 @@
       </details>
     </div>
 
-    <div class="glass card">
-      <div class="card-head"><h2>Your games</h2><button class="btn primary" id="addGameBtn">Add game</button></div>
-      <p class="hint">Tap <b>Start</b> on a game to play it. Each game keeps its own save. Add more with <b>Add game</b> (.gba, .nds, .zip or .7z); files stay on this phone. DS games are big (up to 256 MB), so adding one takes a moment.</p>
-      <ul id="gameList" class="list"></ul>
-      <label class="launchrow"><span><b>When I open Pocket Link</b><small>Skip the home screen and go straight into a game. With Pocket Link on your home screen, the icon becomes a one-tap “play” button.</small></span><select id="launchSel"><option value="">Show the home screen</option><option value="last">Continue my last game</option><option value="unbound">Play Pokémon Unbound</option></select></label>
-      <label class="switch"><input type="checkbox" id="journeyToggle" checked><span class="track"></span><span class="txt"><b>Journey mode</b><small>Pick one region to start in. The others unlock one at a time: beat the first gym where you are, then pick the next region. <button type="button" class="linkbtn" id="journeyReset">Start over</button></small></span></label>
-      <div id="regionVersions" class="regver"></div>
-      <input type="file" id="romInput" hidden><!-- no accept filter: iOS greys out .gba files when one is set -->
+    <p class="foot">Runs on <a href="https://mgba.io" target="_blank" rel="noopener">mGBA</a> (MPL-2.0); DS games on <a href="https://emulatorjs.org" target="_blank" rel="noopener">EmulatorJS</a> (GPL-3.0) with <a href="https://github.com/EmulatorJS/desmume2015" target="_blank" rel="noopener">DeSmuME</a> (GPL-2.0). No games are included. Only play games you own. <span id="ver"></span></p>
+  </section>
+
+  <!-- ===== Settings ===== -->
+  <section id="settings" class="view">
+    <header class="top"><button class="btn icon" data-home aria-label="Back">‹</button><h1>Settings</h1></header>
+    <div class="stabs" role="tablist">
+      <button role="tab" data-stab="games" class="on">Games</button><button role="tab" data-stab="saves">Saves</button><button role="tab" data-stab="skins">Skins</button><button role="tab" data-stab="options">Options</button>
     </div>
-
-
+    <div class="stab" data-stab="games">
+      <div class="glass card">
+        <div class="card-head"><h2>Your games</h2><button class="btn primary" id="addGameBtn">Add game</button></div>
+        <p class="hint">Tap <b>Play</b>, or <b>⋯</b> to export its save or remove it. Files stay on this phone.</p>
+        <ul id="gameList" class="list"></ul>
+        <input type="file" id="romInput" hidden><!-- no accept filter: iOS greys out .gba files when one is set -->
+        <input type="file" id="artInput" accept="image/*" hidden>
+      </div>
+      <div class="glass card need" id="needCard">
+      <details id="needBox">
+      <summary class="h2sum"><h2>Which games work?</h2></summary>
+      <p class="hint">One of these games, as a <b>.gba</b> (Game Boy Advance) or <b>.nds</b> (Nintendo DS) file, from a copy you own (for example backed up from your own cartridge). Pocket Link doesn't include or download games.</p>
+      <div class="games" id="needGames"></div>
+      <ol>
+        <li><b>Get your game file</b> onto this phone (Files app, Downloads, iCloud or Google Drive all work).</li>
+        <li>Tap <b>Add game</b> above and pick it, or add it from its card on your table. It's saved on this phone, so you only do this once.</li>
+        <li>Tap <b>Play</b>. Linking with a friend? Use the same language version (e.g. both English).</li>
+      </ol>
+      <p class="hint">Joining a friend's game online? <b>You don't need a game file at all.</b> Tap “Online with a friend” → Join.</p>
+      </details>
+      </div>
+    </div>
+    <div class="stab" data-stab="saves" hidden>
+    <div class="glass card">
+      <div class="card-head"><h2>Save files</h2><button class="btn" id="importSaveBtn">Import .sav</button></div>
+      <ul id="saveList" class="list small"></ul>
+      <input type="file" id="saveInput" hidden>
+    </div>
+    </div>
+    <div class="stab" data-stab="skins" hidden>
     <div class="glass card">
       <div class="card-head"><h2>Controller skins</h2><button class="btn" id="addSkinBtn">Add skin</button></div>
       <p class="hint">Delta skins (<b>.deltaskin</b>) for GBA, Game Boy Color and DS games. Pick one in the game's Menu, under Controls.</p>
       <ul id="skinList" class="list small"></ul>
       <input type="file" id="skinInput" hidden>
     </div>
-
-    <div class="glass card">
-      <div class="card-head"><h2>Save files</h2><button class="btn" id="importSaveBtn">Import .sav</button></div>
-      <ul id="saveList" class="list small"></ul>
-      <input type="file" id="saveInput" hidden>
     </div>
-
-    </details>
-
-    <p class="foot">Runs on <a href="https://mgba.io" target="_blank" rel="noopener">mGBA</a> (MPL-2.0); DS games on <a href="https://emulatorjs.org" target="_blank" rel="noopener">EmulatorJS</a> (GPL-3.0) with <a href="https://github.com/EmulatorJS/desmume2015" target="_blank" rel="noopener">DeSmuME</a> (GPL-2.0). No games are included. Only play games you own. <span id="ver"></span></p>
+    <div class="stab" data-stab="options" hidden>
+      <div class="glass card opts">
+        <h2>Options</h2>
+      <label class="launchrow"><span><b>When I open Pocket Link</b><small>Skip the home screen and go straight into a game. With Pocket Link on your home screen, the icon becomes a one-tap “play” button.</small></span><select id="launchSel"><option value="">Show the home screen</option><option value="last">Continue my last game</option><option value="unbound">Play Pokémon Unbound</option></select></label>
+      <label class="switch"><input type="checkbox" id="journeyToggle" checked><span class="track"></span><span class="txt"><b>Journey mode</b><small>Pick one region to start in. The others unlock one at a time: beat the first gym where you are, then pick the next region. <button type="button" class="linkbtn" id="journeyReset">Start over</button></small></span></label>
+        <div id="regionVersions" class="regver"></div>
+      </div>
+    </div>
   </section>
 
   <!-- ===== Add a ROM hack ===== -->
@@ -204,7 +218,7 @@
       </div>
     </div>
     <div class="glass card">
-      <h2>Bring a save from Delta</h2>
+      <h2>Delta saves</h2>
       <p class="hint">Your in-game save comes over, not Delta's save states. So first, in Delta, <b>save in the game</b> (Start menu → Save).</p>
       <ol class="steps">
         <li>In Delta's game list, <b>press and hold</b> the game.</li>
@@ -212,6 +226,12 @@
         <li>Here, tap <b>Choose save file</b> and pick it. The game needs to be on this phone too.</li>
       </ol>
       <p class="hint">Other emulators work the same way: any <b>.sav</b> (or .srm/.dsv) file. For Pokémon Unbound, use the same Unbound version on both.</p>
+      <h3 class="dback">Going back to Delta</h3>
+      <ol class="steps">
+        <li>Save in the game here, then on your table <b>press and hold</b> the game's card and tap <b>Export save</b>. Choose <b>Save to Files</b>.</li>
+        <li>In Delta, <b>press and hold</b> the game, tap <b>Import Save File</b> and pick it.</li>
+      </ol>
+      <p class="hint">Delta's own Dropbox or Google Drive sync is private to the Delta app, so Pocket Link can't join it: moving a save takes these few taps each way.</p>
       <div class="row"><button class="btn primary" id="deltaPick">Choose save file</button></div>
       <input type="file" id="deltaInput" hidden>
       <div id="deltaResult" class="dresult" hidden></div>
@@ -386,23 +406,24 @@
 
   <!-- ===== In-game menu ===== -->
   <div id="sheet" class="sheet" hidden>
-    <div class="glass sheet-body">
-      <h2 id="sheetTitle">Menu</h2>
-      <div id="stateBlock">
-        <p class="hint">Save states (instant snapshots)</p>
+    <div class="glass sheet-body gmenu">
+      <div class="gm-head"><h2 id="sheetTitle">Menu</h2><button class="btn small" id="sheetX" aria-label="Back to game">✕</button></div>
+      <div id="stateBlock" class="gm-sec">
+        <h3>Save states</h3>
         <div class="slots" id="slots"></div>
       </div>
-      <label id="ctrlRow">Controls<select id="ctrlSel"><option value="classic">Classic handheld</option><option value="full">Full screen (see-through buttons)</option></select></label>
-      <label id="hapticRow">Vibration (haptics)<select id="hapticSel"><option value="light">On</option><option value="strong">Strong</option><option value="off">Off</option></select></label>
-      <label id="shaderRow">Screen effect (shader)<select id="shaderSel"></select></label>
-      <p class="hint" id="shinyHunt" hidden></p>
-      <div class="row">
-        <button class="btn" id="muteBtn">Sound on</button>
-        <button class="btn" id="exportSaveBtn">Export save</button>
+      <p class="hint gm-shiny" id="shinyHunt" hidden></p>
+      <div class="gm-sec">
+        <h3>Settings</h3>
+        <label class="gm-row" id="ctrlRow"><span>Controls</span><select id="ctrlSel"><option value="classic">Classic handheld</option><option value="full">Full screen (see-through buttons)</option></select></label>
+        <label class="gm-row" id="hapticRow"><span>Vibration</span><select id="hapticSel"><option value="light">On</option><option value="strong">Strong</option><option value="off">Off</option></select></label>
+        <label class="gm-row" id="shaderRow"><span>Screen effect</span><select id="shaderSel"></select></label>
+        <div class="gm-row"><span>Sound</span><button class="btn small" id="muteBtn">Sound on</button></div>
+        <div class="gm-row"><span>Your save</span><button class="btn small" id="exportSaveBtn">Export save</button></div>
       </div>
-      <p class="hint" id="sheetHint">Your in-game save is kept on this device automatically. Use the game's own Save before quitting.</p>
-      <div class="row">
-        <button class="btn" id="sheetClose">Back to game</button>
+      <p class="hint gm-note" id="sheetHint">Your in-game save is kept on this device automatically. Use the game's own Save before quitting.</p>
+      <div class="row gm-end">
+        <button class="btn primary" id="sheetClose">Back to game</button>
         <button class="btn danger" id="quitBtn">Quit</button>
       </div>
     </div>
@@ -459,6 +480,6 @@
 <div id="qsOverlay" class="qsov" hidden role="dialog" aria-live="polite"><div class="wmcard"><b class="wm-h">Quick start</b><p class="wm-say" id="qsText">Starting…</p><div class="qsbar"><i id="qsBar"></i></div><p class="hint">Playing the opening for you at high speed. You'll take over in Oak's lab, as you pick your starter.</p><div class="wm-btns"><button class="wm-opt" id="qsStop">Stop</button></div></div></div>
 <div id="toast" class="toast" hidden></div>
 </div>
-<script type="module" src="app.js?v=2026.12.17-2"></script>
+<script type="module" src="app.js?v=2026.12.17-4"></script>
 </body>
 </html>

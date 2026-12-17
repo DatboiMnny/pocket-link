@@ -9,14 +9,15 @@ browser (IndexedDB) and never uploaded.
 ## The card table
 
 Home is a green felt table of pixel-art cards (`cardtable.js`). Three cards to start: **ROM hacks**, **Classics** (then **GBA** or **DS**, then your games) and **Friends**. Tap a card to open it; press and hold a game for its options (export save, remove). Each game card shows its trainer, badges and play time from the save; games you've beaten get rainbow foil.
-- The cards lean with the phone's gyroscope (the angle you hold it at becomes "flat", so it works sitting or lying down), or under your finger, and a dithered foil stripe slides across the frame as they lean, never over the picture. On iPhone, tap **Tilt on** once to allow motion. Without a gyroscope they sway gently; with "reduce motion" on they stay still.
+- The cards lean with the phone's gyroscope (the angle you hold it at becomes "flat", so it works sitting or lying down), or under your finger, and a dithered foil stripe slides across the frame as they lean, never over the picture. On iPhone, tap **Tilt on** once (or any card) to allow motion. The foil also sweeps across on its own every few seconds. Without a gyroscope they sway gently; with "reduce motion" on they stay still.
 - Frames, foil and the felt are drawn pixel by pixel in code; the pictures and the app icon were made with SpriteCook (original art: no game logos or characters).
 
 ## ROM hacks
 
 **Add a hack** on the ROM hacks card builds a GBA or DS hack on the phone: pick the hack's patch (.ups, .bps, .ips or .xdelta, or the .zip it comes in) and the game it patches (one of your games, or a file), name it, and tap **Build it**. Patches that carry a checksum of the game they need (UPS, BPS, xdelta) refuse the wrong game instead of making a broken one. An already-patched .gba or .nds can be added too. Hacks are kept apart from the classics (`pl-hacks` in local storage): the game they're built on doesn't give them its extras (shiny odds, the world map, Quick start). Pokémon Unbound keeps its own guided setup.
 - **Recommended** cards until you've added them: Pokémon Unbound (GBA, from FireRed), Boundless Black 2 (DS, from Black 2) and Radical Red (GBA, from FireRed US 1.0). Each says what game it needs and where its creators share the patch; Pocket Link never downloads games or patches. DS hacks are built in pieces on storage, not in memory, so big games (Black 2 is 512 MB) fit.
-- Game cards show a cartridge like the real one for its console (a GBA cartridge or a DS game card) with the game's title on the label, in a 3×5 pixel font.
+- Each game is its own cartridge on the table: a GBA cartridge (drawn pixel by pixel) or a DS game card, with the game's title on the label in a 3×5 pixel font. DS games show their own icon (read from the banner in your game file); any game can get your own label picture (press and hold → Change label picture). No official box art is included.
+- Below the table: World map, Progress, Link cable and Settings (Games, Saves, Skins and Options tabs). A game's options (play, label picture, export save, remove) open from its card.
 - 3DS and 2DS games aren't supported: no 3DS emulator runs in a web browser at playable speed.
 
 ## Features

@@ -5,7 +5,7 @@
 // from a 12-letter code. The encrypted file goes to the public relay (ntfy.sh) as an attachment, under
 // a topic name also made from the code. The other device types the code, finds the file, and unpacks it.
 // The relay only ever sees encrypted bytes, and deletes them after a few hours. Game files never move.
-import * as WORLD from "./world.js?v=2026.12.17-2";
+import * as WORLD from "./world.js?v=2026.12.17-4";
 
 const A32 = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // no 0/O, 1/I
 const STATES = "/data/states/", SKINS = "/data/skins/";

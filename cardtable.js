@@ -73,11 +73,12 @@ export function createCardTable(root, { levels, active, haptic }) {
     cards = L.cards.map((spec, i) => makeCard(spec, i, dir));
     wake();
   }
+  root.addEventListener("pointerup", () => askTilt()); // tilt is on by default: any tap on the table turns it on
   backBtn.onclick = () => { haptic?.("tap"); if (back) show(back, -1); };
 
   function makeCard(spec, i, dir) {
     const el = document.createElement("button");
-    el.className = "pcard" + (spec.ghost ? " ghost" : "") + (spec.foil === "rainbow" ? " rainbow" : "");
+    el.className = "pcard" + (spec.ghost ? " ghost" : "") + (spec.foil === "rainbow" ? " rainbow" : "") + (spec.cart ? " cart cart-" + spec.cart.kind : "");
     el.style.setProperty("--rot", ((hash(spec.key) - 0.5) * 5).toFixed(2) + "deg");
     el.style.animationDelay = i * 60 + "ms";
     if (dir && !CALM) el.classList.add(dir < 0 ? "deal-back" : "deal");
@@ -93,12 +94,20 @@ export function createCardTable(root, { levels, active, haptic }) {
     if (spec.artFit) img.classList.add("fill");
     if (spec.badge) { const b = el.querySelector(".pc-badge"); b.hidden = false; b.textContent = spec.badge; }
     const cv = el.querySelector("canvas"), ctx = cv.getContext("2d");
-    const card = { el, spec, ctx, base: drawBase(spec.win || ["#3a7bd5", "#2a5fb0"]), phase: (hash(spec.key + "p") - 0.5) * 0.5, lx: 0, ly: 0, press: false, drawnAt: null };
+    // a game is its own cartridge (spec.cart: its pixels and the label picture the foil stays off);
+    // everything else is a gold-framed card
+    let base, w = W, h = H, noFoil = inWindow;
+    if (spec.cart) {
+      const cc = spec.cart.canvas; w = cv.width = cc.width; h = cv.height = cc.height;
+      base = cc.getContext("2d").getImageData(0, 0, w, h);
+      const a = spec.cart.art; noFoil = (x, y) => x >= a.x && x < a.x + a.w && y >= a.y && y < a.y + a.h;
+      img.hidden = true;
+    } else base = drawBase(spec.win || ["#3a7bd5", "#2a5fb0"]);
+    const card = { el, spec, ctx, base, w, h, noFoil, phase: (hash(spec.key + "p") - 0.5) * 0.5, lx: 0, ly: 0, press: false, drawnAt: null };
     paint(card, true);
     // finger: the card leans toward where you hold it; a tap opens it, holding opens its options
     let down = null, holdT = 0;
     el.addEventListener("pointerdown", (e) => {
-      askTilt();
       const r = el.getBoundingClientRect();
       down = { x: e.clientX, y: e.clientY, moved: false, held: false };
       card.press = true; lean(e, r);
@@ -112,6 +121,7 @@ export function createCardTable(root, { levels, active, haptic }) {
       lean(e, el.getBoundingClientRect());
     });
     const end = (fire) => () => {
+      if (fire) askTilt(); // iPhones only allow the motion question from a finished tap
       clearTimeout(holdT);
       const d = down; down = null; card.press = false; card.lx = card.ly = 0; wake();
       if (fire && d && !d.moved && !d.held) { haptic?.("tap"); spec.tap?.(); }
@@ -127,21 +137,25 @@ export function createCardTable(root, { levels, active, haptic }) {
   }
 
   // the foil: a diagonal stripe (two, on rainbow cards), dithered, never over the picture
-  function paint(card, force) {
+  // The stripe sweeps across every few seconds by itself; leaning the phone or the card pushes it along.
+  function paint(card, force, now = performance.now()) {
     const ax = clamp(tilt.x * 0.9 + card.lx * 0.8), ay = clamp(tilt.y * 0.9 + card.ly * 0.8);
-    const c = 0.5 + card.phase + ax * 0.55 + ay * 0.4;
+    const sweep = CALM ? 0.5 + card.phase : ((now / 3200 + card.phase + 1) % 1.7) - 0.35;
+    const c = sweep + ax * 0.35 + ay * 0.25;
     const key = Math.round(c * 60);
     if (!force && card.drawnAt === key) return;
     card.drawnAt = key;
+    const W = card.w, H = card.h, step = W > 80 ? 2 : 1; // cartridges are drawn at 2x: dither in their own pixels
     const rainbow = card.spec.foil === "rainbow", out = new ImageData(new Uint8ClampedArray(card.base.data), W, H), d = out.data;
     const width = rainbow ? 0.16 : 0.09;
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
       const i = (y * W + x) * 4;
-      if (!d[i + 3] || inWindow(x, y)) continue;
+      if (!d[i + 3] || card.noFoil(x, y)) continue;
       const t = (x / W + (y / H) * 0.75) / 1.75;
+      const bx = (x / step) & 3, by = (y / step) & 3;
       let I = 1 - Math.abs(t - c) / width;
       if (rainbow) I = Math.max(I, 0.7 * (1 - Math.abs(t - (c - 0.32)) / (width * 0.6)));
-      if (I <= BAYER[(y & 3) * 4 + (x & 3)]) continue;
+      if (I <= BAYER[by * 4 + bx]) continue;
       let r = 255, g = 255, b = 255;
       if (rainbow) { const h = ((x * 9 + y * 6 + c * 240) % 360 + 360) % 360; [r, g, b] = hsl(h, 0.9, 0.78); }
       const k = rainbow ? 0.85 : 0.6;
@@ -173,7 +187,7 @@ export function createCardTable(root, { levels, active, haptic }) {
       card.el.style.setProperty("--sx", (-ax * 9).toFixed(1) + "px");
       card.el.style.setProperty("--sy", (8 - ay * 6).toFixed(1) + "px");
       card.el.style.setProperty("--lift", lift);
-      paint(card);
+      paint(card, false, now);
     }
     raf = requestAnimationFrame(frame);
   }

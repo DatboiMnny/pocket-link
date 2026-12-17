@@ -1,21 +1,21 @@
 // Pocket Link: a GBA player with link cable support, built on mGBA's WebAssembly core.
 // Game files are chosen by the user and stay in this browser's storage (IndexedDB). Nothing is uploaded.
 import mGBA from "./vendor/mgba/mgba.wrapper.js";
-import * as DSS from "./ds-store.js?v=2026.12.17-2";
-import * as WORLD from "./world.js?v=2026.12.17-2";
-import { createWorldMap } from "./worldmap.js?v=2026.12.17-2";
-import { SPECIES } from "./species.js?v=2026.12.17-2";
-import { initFriends } from "./friends.js?v=2026.12.17-2";
-import { initProgress } from "./progress.js?v=2026.12.17-2";
-import { quickStart, quickStartGames, cleanName, QuickStartError } from "./quickstart.js?v=2026.12.17-2";
-import { haptic, hapticsSupported, hapticLevel, setHapticLevel } from "./haptics.js?v=2026.12.17-2";
-import { captureWasmMemory, createGbaMemory } from "./gbamem.js?v=2026.12.17-2";
-import { patchShinyOdds, createShinyWatch, SHINY_ODDS } from "./shiny.js?v=2026.12.17-2";
-import { createTogether } from "./together.js?v=2026.12.17-2";
-import { applyPatch, patchKind, PatchError } from "./patch.js?v=2026.12.17-2";
-import { is7z, extract7z, ArchiveError } from "./sevenz.js?v=2026.12.17-2";
-import { readSkin, SkinView, SkinError, SYSTEM_NAMES } from "./skins.js?v=2026.12.17-2";
-import { createCardTable, feltDataURL } from "./cardtable.js?v=2026.12.17-2";
+import * as DSS from "./ds-store.js?v=2026.12.17-4";
+import * as WORLD from "./world.js?v=2026.12.17-4";
+import { createWorldMap } from "./worldmap.js?v=2026.12.17-4";
+import { SPECIES } from "./species.js?v=2026.12.17-4";
+import { initFriends } from "./friends.js?v=2026.12.17-4";
+import { initProgress } from "./progress.js?v=2026.12.17-4";
+import { quickStart, quickStartGames, cleanName, QuickStartError } from "./quickstart.js?v=2026.12.17-4";
+import { haptic, hapticsSupported, hapticLevel, setHapticLevel } from "./haptics.js?v=2026.12.17-4";
+import { captureWasmMemory, createGbaMemory } from "./gbamem.js?v=2026.12.17-4";
+import { patchShinyOdds, createShinyWatch, SHINY_ODDS } from "./shiny.js?v=2026.12.17-4";
+import { createTogether } from "./together.js?v=2026.12.17-4";
+import { applyPatch, patchKind, PatchError } from "./patch.js?v=2026.12.17-4";
+import { is7z, extract7z, ArchiveError } from "./sevenz.js?v=2026.12.17-4";
+import { readSkin, SkinView, SkinError, SYSTEM_NAMES } from "./skins.js?v=2026.12.17-4";
+import { createCardTable, feltDataURL } from "./cardtable.js?v=2026.12.17-4";
 
 captureWasmMemory(); // must run before the emulator starts, so the shiny alert can read the game
 
@@ -23,7 +23,7 @@ const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const BUTTONS = ["a", "b", "select", "start", "right", "left", "up", "down", "r", "l"];
 const GAMES = "/data/games/", SAVES = "/data/saves/", LINKDIR = "/data/link/";
-const VERSION = "2026.12.17-2";
+const VERSION = "2026.12.17-4";
 const PEER_PREFIX = "pocketlink-";
 // Optional self-hosted PeerJS server: ?peerserver=host:port (used for testing). Default is the free PeerJS cloud.
 const PEER_OPTS = (() => {
@@ -523,9 +523,8 @@ $("#wmBack").onclick = () => {
 $("#startBtn").onclick = () => {
   if (!M) return toast("Still starting up. Try again in a moment.");
   if (!allGames().some((g) => identify(g)?.region)) {
-    $("#manageBox").open = true;
-    $("#manageBox").scrollIntoView({ behavior: "smooth" });
-    return toast("Add your game files first", 3000);
+    table.show("classics");
+    return toast("Add your games first: open Classics, then GBA or DS", 3500);
   }
   initJourney();
   renderRegions(allGames());
@@ -550,7 +549,28 @@ const GAME_COLORS = {
 };
 const HACK_COLORS = [["#7a3fc8", "#5a2c96"], ["#c43f8e", "#962c6b"], ["#d07a1f", "#a35c12"], ["#2b9fb3", "#1d7888"], ["#5b8f2a", "#426b1c"]];
 const cartImgs = {}, tintCache = new Map();
-for (const k of ["gba", "ds"]) { const im = new Image(); im.onload = () => { cartImgs[k] = im; if (table.level !== "home") table.refresh(); }; im.src = `art/cart-${k}.png`; }
+// A GBA cartridge, drawn pixel by pixel: wider than tall, cut top corners, a big label, grip ridges below
+function drawGbaCart() {
+  const W = 72, H = 50, c = document.createElement("canvas"); c.width = W; c.height = H;
+  const x = c.getContext("2d"), px = (col, a, b, w = 1, h = 1) => { x.fillStyle = col; x.fillRect(a, b, w, h); };
+  const OUT = "#26262c", BODY = "#c3c6cd", HI = "#d6d9de", LO = "#9599a3", DEEP = "#7c808a";
+  // the shell: outline with the top corners cut at an angle
+  for (let y = 0; y < H; y++) {
+    const cut = y < 4 ? 4 - y : 0, l = cut, r = W - 1 - cut;
+    px(OUT, l, y, r - l + 1, 1);
+    if (y > 0 && y < H - 1) px(BODY, l + 1, y, r - l - 1, 1);
+  }
+  px(HI, 5, 1, W - 10, 1); for (let y = 1; y < 4; y++) px(HI, 4 - y + 1, y, 1, 1), px(HI, 1, 4 + y - 1, 1, 1);
+  px(HI, 1, 4, 1, H - 6); px(LO, W - 2, 4, 1, H - 6); px(LO, 2, H - 2, W - 4, 1);
+  // the label: white, in a dark rim, with a small recess around it
+  px(LO, 6, 4, W - 12, 33); px(OUT, 7, 5, W - 14, 31); px("#f6f6f6", 8, 6, W - 16, 29);
+  // grip ridges along the bottom, and the little arrow
+  for (let gx = 16; gx < W - 16; gx += 3) { px(DEEP, gx, 40, 1, 6); px(HI, gx + 1, 40, 1, 6); }
+  px(DEEP, W / 2 - 3, 37, 6, 1); px(DEEP, W / 2 - 2, 38, 4, 1); px(DEEP, W / 2 - 1, 39, 2, 1);
+  return c;
+}
+cartImgs.gba = drawGbaCart();
+{ const im = new Image(); im.onload = () => { cartImgs.ds = im; if (table.level !== "home") table.refresh(); }; im.src = "art/cart-ds.png"; }
 // A cartridge like the real one for its console (a GBA cartridge, or a DS game card), with the game's
 // title on a label in its colours, in a tiny 3x5 pixel font.
 const FONT3x5 = {
@@ -573,12 +593,14 @@ function labelLines(title, maxChars) {
   }
   return out.slice(0, 3);
 }
-function cartArt(kind, hex, title = "", body = null) {
+// cartCanvas: the cartridge at 2x, and where its label picture is (the foil stays off the picture)
+function cartArt(kind, hex, title = "", body = null) { return cartCanvas(kind, hex, title, body)?.canvas.toDataURL() || `art/cart-${kind}.png`; }
+function cartCanvas(kind, hex, title = "", body = null, art = null) {
   const im = cartImgs[kind];
-  if (!im) return `art/cart-${kind}.png`;
-  const key = [kind, hex, title, body].join("|");
+  if (!im) return null;
+  const key = [kind, hex, title, body, art?.src || ""].join("|");
   if (tintCache.has(key)) return tintCache.get(key);
-  const c = document.createElement("canvas"), w = (c.width = im.naturalWidth), h = (c.height = im.naturalHeight);
+  const c = document.createElement("canvas"), w = (c.width = im.naturalWidth || im.width), h = (c.height = im.naturalHeight || im.height);
   const x = c.getContext("2d"); x.drawImage(im, 0, 0);
   const d = x.getImageData(0, 0, w, h), p = d.data, rgb = (hx) => [1, 3, 5].map((i) => parseInt(hx.slice(i, i + 2), 16));
   // the label: the bright area of the plain cartridge
@@ -601,19 +623,36 @@ function cartArt(kind, hex, title = "", body = null) {
   // the label is drawn at twice the cartridge's resolution, so its title can be read on a small card
   const c2 = document.createElement("canvas"); c2.width = w * 2; c2.height = h * 2;
   const x2 = c2.getContext("2d"); x2.imageSmoothingEnabled = false; x2.drawImage(c, 0, 0, w * 2, h * 2);
+  let artRect = { x: 0, y: 0, w: 0, h: 0 };
   if (x1 > x0 + 8 && y1 > y0 + 8) {
-    const x = x2, [a, b2] = [hex, shade(hex, -0.28)];
+    const x = x2, [a, b2] = [hex, shade(hex, -0.3)];
     const lx = (x0 + 1) * 2, ly = (y0 + 1) * 2, lw = (x1 - x0 - 1) * 2, lh = (y1 - y0 - 1) * 2;
-    x.fillStyle = b2; x.fillRect(lx, ly, lw, lh);
-    x.fillStyle = a; x.fillRect(lx, ly, lw, Math.ceil(lh * 0.62));
-    x.fillStyle = "rgba(255,255,255,.25)"; x.fillRect(lx, ly, lw, 1);
-    // little sparkles, so the label isn't flat
-    x.fillStyle = "rgba(255,255,255,.55)";
-    for (const [u, v] of [[0.15, 0.2], [0.82, 0.3], [0.7, 0.12], [0.25, 0.48]]) x.fillRect(lx + Math.floor(u * lw), ly + Math.floor(v * lh), 2, 2);
-    // the biggest text that fits: 3 or 2 label pixels per font pixel
+    // the title band at the bottom of the label: the biggest text that fits (3 or 2 label pixels per font pixel)
     let px = 3, lines = labelLines(title, Math.floor((lw - 4) / 12));
-    if (lines.length > 2 || lines.some((t) => t.length * 12 - 3 > lw - 4)) { px = 2; lines = labelLines(title, Math.floor((lw - 4) / 8)); }
-    const lineH = 6 * px, top = ly + Math.max(3, Math.floor((lh * 0.62 - lines.length * lineH) / 2) + px);
+    if (lines.length > 1 || lines.some((t) => t.length * 12 - 3 > lw - 4)) { px = 2; lines = labelLines(title, Math.floor((lw - 4) / 8)).slice(0, 2); }
+    const lineH = 6 * px, band = lines.length * lineH + 6;
+    // the picture above it: the game's own (DS icon, your picture) or a sunburst in its colours
+    artRect = { x: lx, y: ly, w: lw, h: Math.max(8, lh - band) };
+    x.fillStyle = b2; x.fillRect(lx, ly, lw, lh);
+    const { x: ax, y: ay, w: aw, h: ah } = artRect, cx = ax + aw / 2, cy = ay + ah / 2;
+    for (let yy = ay; yy < ay + ah; yy += 2) for (let xx = ax; xx < ax + aw; xx += 2) {
+      x.fillStyle = Math.floor((Math.atan2(yy - cy, xx - cx) + Math.PI) / (Math.PI / 6)) % 2 ? a : shade(a, 0.18);
+      x.fillRect(xx, yy, 2, 2);
+    }
+    if (art) {
+      x.save(); x.beginPath(); x.rect(ax, ay, aw, ah); x.clip();
+      const iw = art.naturalWidth || art.width, ih = art.naturalHeight || art.height;
+      // a small icon goes in whole at a whole-number size; a picture fills the space
+      const sc = art.dataset?.fit === "contain" ? Math.max(1, Math.floor(Math.min(aw / iw, ah / ih))) : Math.max(aw / iw, ah / ih);
+      x.drawImage(art, Math.round(cx - (iw * sc) / 2), Math.round(cy - (ih * sc) / 2), Math.round(iw * sc), Math.round(ih * sc));
+      x.restore();
+    } else {
+      x.fillStyle = "rgba(255,255,255,.55)";
+      for (const [u, v] of [[0.15, 0.2], [0.82, 0.3], [0.7, 0.12], [0.25, 0.7]]) x.fillRect(ax + Math.floor(u * aw), ay + Math.floor(v * ah), 2, 2);
+    }
+    x.fillStyle = "#1b1209"; x.fillRect(lx, ay + ah, lw, 2);
+    x.fillStyle = "rgba(255,255,255,.25)"; x.fillRect(lx, ly, lw, 2);
+    const top = ay + ah + 4;
     lines.forEach((t, li) => {
       const tw = t.length * 4 * px - px, sx = lx + Math.floor((lw - tw) / 2), sy = top + li * lineH;
       for (let ci = 0; ci < t.length; ci++) {
@@ -626,7 +665,48 @@ function cartArt(kind, hex, title = "", body = null) {
       }
     });
   }
-  const url = c2.toDataURL(); tintCache.set(key, url); return url;
+  const out = { canvas: c2, art: artRect, kind }; tintCache.set(key, out); return out;
+}
+// the picture on a game's label: yours if you picked one, else a DS game's own icon (read from your file)
+const labelArt = new Map();
+function artFor(g) {
+  if (labelArt.has(g)) return labelArt.get(g);
+  labelArt.set(g, null);
+  (async () => {
+    let url = null, fit = "cover";
+    try { url = localStorage.getItem("pl-art-" + g); } catch {}
+    if (!url && g === UB) url = "art/unbound.jpg";
+    if (!url && isDS(g)) { url = await dsIcon(g).catch(() => null); fit = "contain"; }
+    if (!url) return;
+    const im = new Image(); im.dataset.fit = fit;
+    im.onload = () => { labelArt.set(g, im); table.refresh(); };
+    im.src = url;
+  })();
+  return null;
+}
+// A DS game's own 32x32 icon: in the banner its header points to (4-bit tiles and a 16-colour palette)
+async function dsIcon(g) {
+  const key = "pl-icon-" + g;
+  try { const u = localStorage.getItem(key); if (u) return u; } catch {}
+  const blob = await DSS.getGameBlob(g);
+  if (!blob) return null;
+  const off = new DataView(await blob.slice(0x68, 0x6c).arrayBuffer()).getUint32(0, true);
+  if (!off || off + 0x240 > blob.size) return null;
+  const b = new Uint8Array(await blob.slice(off, off + 0x240).arrayBuffer());
+  const pal = [];
+  for (let i = 0; i < 16; i++) { const v = b[0x220 + i * 2] | (b[0x221 + i * 2] << 8); pal.push([(v & 31) * 255 / 31, ((v >> 5) & 31) * 255 / 31, ((v >> 10) & 31) * 255 / 31]); }
+  const c = document.createElement("canvas"); c.width = c.height = 32;
+  const x = c.getContext("2d"), d = x.createImageData(32, 32);
+  for (let t = 0; t < 16; t++) for (let y = 0; y < 8; y++) for (let xx = 0; xx < 8; xx++) {
+    const byte = b[0x20 + t * 32 + y * 4 + (xx >> 1)], n = xx & 1 ? byte >> 4 : byte & 15;
+    if (!n) continue;
+    const px = ((Math.floor(t / 4) * 8 + y) * 32 + (t % 4) * 8 + xx) * 4;
+    d.data.set([...pal[n], 255], px);
+  }
+  x.putImageData(d, 0, 0);
+  const url = c.toDataURL();
+  try { localStorage.setItem(key, url); } catch {}
+  return url;
 }
 function shade(hex, f) {
   const v = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).map((n) => Math.round(f < 0 ? n * (1 + f) : n + (255 - n) * f));
@@ -653,7 +733,8 @@ function gameCard(g) {
   const st = gameStats(g);
   return {
     key: "g-" + g, title: nm, lines: st.lines, win: col, foil: st.champion ? "rainbow" : "soft",
-    art: g === UB ? "art/unbound.jpg" : cartArt(ds ? "ds" : "gba", col[0], nm, isHack(g) ? null : BODY[id?.name] || null), artFit: g === UB,
+    cart: cartCanvas(ds ? "ds" : "gba", col[0], nm, isHack(g) ? null : BODY[id?.name] || null, artFor(g)),
+    art: g === UB ? "art/unbound.jpg" : cartArt(ds ? "ds" : "gba", col[0], nm), artFit: g === UB,
     tap: () => (g === UB ? $("#ubBtn").click() : startGame(g)), hold: () => gameMenu(g),
   };
 }
@@ -664,7 +745,7 @@ function tableLevel(key) {
   const hackList = games.filter(isHack), classics = games.filter((g) => !isHack(g));
   const gba = classics.filter((g) => !isDS(g)), ds = classics.filter(isDS);
   const fb = $("#friendsBadge");
-  if (key === "home") return { title: "Your table", hint: "Tap a card to open it. Tilt your phone to see the foil.", cards: [
+  if (key === "home") return { title: "Your table", hint: "", cards: [
     { key: "hacks", title: "ROM hacks", lines: [plural(hackList.length, "game"), "GBA & DS"], art: "art/card-hacks.png", win: ["#5b2a9c", "#43206f"], foil: "rainbow", tap: () => table.show("hacks") },
     { key: "classics", title: "Classics", lines: [plural(classics.length, "game"), "The originals"], art: "art/card-classics.png", win: ["#3a7bd5", "#2a5fb0"], tap: () => table.show("classics") },
     { key: "friends", title: "Friends", lines: ["Trade, battle", "and show off"], art: "art/card-friends.png", win: ["#2f9e8f", "#227a6e"], badge: fb.hidden ? "" : fb.textContent, tap: () => $("#friendsBtn").click() },
@@ -679,7 +760,8 @@ function tableLevel(key) {
       cards: [...list.map(gameCard), addCard("add-" + key, "Add game", ["Your own", "game file"], () => $("#addGameBtn").click())] };
   }
   if (key === "hacks") {
-    const ubCard = exists(GAMES + UB) ? gameCard(UB) : { key: "g-ub", title: "Unbound", lines: ["Set up once", "with FireRed"], art: "art/unbound.jpg", artFit: true, win: ["#5b2a9c", "#43206f"], foil: "soft", tap: () => $("#ubBtn").click() };
+    const ubCard = exists(GAMES + UB) ? gameCard(UB) : { key: "g-ub", title: "Unbound", lines: ["Set up once", "with FireRed"], art: "art/unbound.jpg", artFit: true, win: ["#5b2a9c", "#43206f"], foil: "soft",
+      cart: cartCanvas("gba", "#5b2a9c", "Unbound", null, artFor(UB)), tap: () => $("#ubBtn").click() };
     return { title: "ROM hacks", back: "home", hint: "Fan-made games, built on this phone from your own game and the hack's patch. Press and hold a card for its options.",
       cards: [ubCard, ...sortGames(hackList.filter((g) => g !== UB)).map(gameCard), ...RECOMMENDED.filter((r) => !recAdded(r.id)).map(recCard), addCard("add-hack", "Add a hack", ["GBA or DS:", "patch + game"], () => openHackAdd())] };
   }
@@ -689,6 +771,19 @@ const table = createCardTable($("#table"), { levels: tableLevel, active: () => !
 document.documentElement.style.setProperty("--felt", `url(${feltDataURL()})`);
 table.show("home");
 $("#mapBtn").onclick = () => $("#startBtn").onclick();
+// Settings: games, saves, skins and options, one tab at a time
+function openSettings(tab = "games") {
+  show("settings");
+  $$("#settings .stabs button").forEach((b) => b.classList.toggle("on", b.dataset.stab === tab));
+  $$("#settings .stab").forEach((d) => (d.hidden = d.dataset.stab !== tab));
+}
+$("#setBtn").onclick = () => openSettings();
+$$("#settings .stabs button").forEach((b) => (b.onclick = () => { haptic("tap"); openSettings(b.dataset.stab); }));
+$("#linkBtn").onclick = () => {
+  if (!friends) return toast("Still starting up. Try again in a moment.");
+  friends.popup({ title: "Link cable", text: "Trade and battle, like plugging in a real link cable. FireRed and LeafGreen link from the Cable Club (2F of any Pokémon Center), and so do Ruby, Sapphire and Emerald.",
+    options: [["On this device", () => $("#linkLocalBtn").click(), "primary"], ["Online with a friend", () => $("#linkOnlineBtn").click()], ["Not now", () => {}]] });
+};
 
 // ---------- add a ROM hack ----------
 // Recommended hacks: a card each until you've added it. Pocket Link doesn't download anything: the card
@@ -706,7 +801,8 @@ const RECOMMENDED = [
 const recAdded = (id) => Object.values(hacks).some((h) => h.rec === id);
 function recCard(r) {
   return { key: "rec-" + r.id, title: r.name, lines: ["Recommended", `Needs ${r.base}`], win: [r.color, shade(r.color, -0.3)], foil: "soft", rec: true,
-    art: cartArt(r.sys === "DS" ? "ds" : "gba", r.color, r.name, r.sys === "DS" ? BODY["Black 2"] : null), tap: () => openHackAdd(r) };
+    cart: cartCanvas(r.sys === "DS" ? "ds" : "gba", r.color, r.name, r.sys === "DS" ? BODY["Black 2"] : null),
+    art: cartArt(r.sys === "DS" ? "ds" : "gba", r.color, r.name), tap: () => openHackAdd(r) };
 }
 const hk = { patch: null, patchName: "", file: null, fileName: "", busy: false, rec: null };
 function openHackAdd(rec) {
@@ -835,10 +931,11 @@ function refreshLists() {
   gl.innerHTML = "";
   if (!games.length) gl.innerHTML = '<li class="empty">No games yet. Tap “Add game”.</li>';
   const order = REGIONS.flatMap((r) => r.order);
-  const groups = [...REGIONS.map((r) => [r.id, []]), ["Other games", []]];
+  const groups = [["ROM hacks", []], ...REGIONS.map((r) => [r.id, []]), ["Other games", []]];
   for (const g of games) {
+    if (isHack(g)) { groups[0][1].push(g); continue; }
     const i = REGIONS.findIndex((r) => r.id === identify(g)?.region);
-    groups[i < 0 ? groups.length - 1 : i][1].push(g);
+    groups[i < 0 ? groups.length - 1 : i + 1][1].push(g);
   }
   for (const [title, list] of groups) {
     if (!list.length) continue;
@@ -846,7 +943,7 @@ function refreshLists() {
     const h = document.createElement("li"); h.className = "group"; h.textContent = title; gl.append(h);
     for (const g of list) {
       const li = document.createElement("li");
-      li.innerHTML = `<span class="name"><b></b><small></small></span><button class="btn small primary">Start</button><button class="btn small" title="More">⋯</button>`;
+      li.innerHTML = `<span class="name"><b></b><small></small></span><button class="btn small primary">Play</button><button class="btn small" title="More" aria-label="More">⋯</button>`;
       const info = identify(g);
       li.querySelector(".name b").textContent = info?.name ? "Pokémon " + info.name : pretty(g);
       li.querySelector(".name small").textContent = (isDS(g) ? "Nintendo DS · " : "") + (hasSave(g) ? "Has a save file on this phone" : "No save yet: starts a new game");
@@ -857,9 +954,8 @@ function refreshLists() {
   }
   renderRegions(games);
   table.refresh();
-  $("#manageBox").open = !games.length;
   // the setup guide folds away once there's a game to play
-  $("#needBox").open = !games.length;
+  $("#needBox").open = false;
   const saves = ls(SAVES).filter((s) => /\.(sav|srm)$/i.test(s)).sort();
   const sl = $("#saveList");
   sl.innerHTML = "";
@@ -1063,36 +1159,66 @@ $("#saveInput").onchange = async (e) => {
   if (!saveBytes) return;
   let name = safeName(f.name).replace(/\.(srm|dsv)$/i, ".sav");
   if (!/\.sav$/i.test(name)) name += ".sav";
-  // offer to attach the save to a game so it loads automatically
-  const games = allGames();
-  if (games.length) {
-    const pick = prompt(`Use this save for which game? Type the number, or leave blank to keep the name “${name}”.\n` + games.map((g, i) => `${i + 1}. ${pretty(g)}${isDS(g) ? " (DS)" : ""}`).join("\n"), "");
-    const n = parseInt(pick, 10);
-    if (n >= 1 && n <= games.length) {
-      const g = games[n - 1];
-      if (isDS(g)) { await DSS.putSave(g, saveBytes); dsSaves.add(g); refreshLists(); return toast("Imported a save for " + pretty(g)); }
-      name = base(g) + ".sav";
-    }
-  }
-  if (exists(SAVES + name)) M.FS.writeFile(SAVES + name + ".bak", M.FS.readFile(SAVES + name));
-  M.FS.writeFile(SAVES + name, saveBytes);
-  await sync(true); refreshLists(); toast("Imported " + name);
+  // attach the save to a game so it loads automatically
+  const put = async (g) => {
+    if (g && isDS(g)) { await DSS.putSave(g, saveBytes); dsSaves.add(g); refreshLists(); return toast("Imported a save for " + pretty(g)); }
+    if (g) name = base(g) + ".sav";
+    if (exists(SAVES + name)) M.FS.writeFile(SAVES + name + ".bak", M.FS.readFile(SAVES + name));
+    M.FS.writeFile(SAVES + name, saveBytes);
+    await sync(true); refreshLists(); toast("Imported a save for " + (g ? pretty(g) : name));
+  };
+  const games = sortGames(allGames());
+  if (!games.length) return put(null);
+  choose("Which game is this save for?", `“${f.name}”. The save that's there now is kept as a backup.`,
+    [...games.map((g) => [pretty(g) + (isDS(g) ? " (DS)" : ""), () => put(g)]), ["Keep it as " + name, () => put(null)]]);
 };
+// a pixel pop-up with choices (falls back to the browser's own boxes before Friends has started)
+function choose(title, text, options) {
+  if (friends?.popup) return friends.popup({ title, text, options });
+  const pick = prompt(title + "\n" + options.map((o, i) => `${i + 1}. ${o[0]}`).join("\n"), "");
+  options[parseInt(pick, 10) - 1]?.[1]();
+}
+function sure(title, text, yes, fn) { choose(title, text, [[yes, fn, "danger"], ["Cancel", () => {}]]); }
+// your own picture for a game's label: made small and pixelated, so it sits right on the cartridge
+let artTarget = null;
+$("#artInput").onchange = async (e) => {
+  const f = e.target.files?.[0], g = artTarget;
+  e.target.value = ""; artTarget = null;
+  if (!f || !g) return;
+  try {
+    const bmp = await createImageBitmap(f);
+    const c = document.createElement("canvas"); c.width = 56; c.height = 40;
+    const x = c.getContext("2d"), sc = Math.max(56 / bmp.width, 40 / bmp.height);
+    x.drawImage(bmp, (56 - bmp.width * sc) / 2, (40 - bmp.height * sc) / 2, bmp.width * sc, bmp.height * sc);
+    localStorage.setItem("pl-art-" + g, c.toDataURL());
+    labelArt.delete(g); refreshLists();
+    toast("New label for " + pretty(g), 2500);
+  } catch (err) { console.error(err); toast("Couldn't use that picture: " + (err?.message || err), 4000); }
+};
+// a game's options: from its card (press and hold) or the ⋯ in Settings
 async function gameMenu(g) {
-  if (isDS(g)) {
-    const c = prompt(`${pretty(g)} (DS)\n1. Export save\n2. Delete game from this device\n(type 1 or 2)`, "");
-    if (c === "1") { const b = await DSS.getSave(g); b ? download(b, base(g) + ".sav") : toast("No save for this game yet"); }
-    else if (c === "2" && confirm(`Remove ${pretty(g)} from this device? Your save stays.`)) { await DSS.deleteGame(g); dsGames.delete(g); delete hacks[g]; saveHacks(); idCache.delete(g); refreshLists(); }
-    return;
-  }
-  const choice = prompt(`${pretty(g)}\n1. Export save\n2. Delete game from this device\n(type 1 or 2)`, "");
-  if (choice === "1") {
-    const s = SAVES + base(g) + ".sav";
-    if (exists(s)) download(M.FS.readFile(s), base(g) + ".sav"); else toast("No save for this game yet");
-  } else if (choice === "2") {
-    if (!confirm(`Remove ${pretty(g)} from this device? Your save stays.`)) return;
-    M.FS.unlink(GAMES + g); if (g === UB) ubNames = undefined; mixedReady.delete(g); delete hacks[g]; saveHacks(); idCache.delete(g); try { M.FS.unlink("/mixed/" + g); } catch {} sync(true); refreshLists();
-  }
+  const name = pretty(g), st = gameStats(g);
+  const exportSave = async () => {
+    const b = isDS(g) ? await DSS.getSave(g) : exists(SAVES + base(g) + ".sav") ? M.FS.readFile(SAVES + base(g) + ".sav") : null;
+    if (!b) return toast("No save for this game yet");
+    download(b, base(g) + ".sav");
+    toast("Saved " + base(g) + ".sav. To carry on in Delta: hold the game there, Import Save File.", 5000);
+  };
+  const remove = () => sure(`Remove ${name}?`, "The game file goes from this phone. Your save stays, so adding the game again carries on where you were.", "Remove", async () => {
+    if (isDS(g)) { await DSS.deleteGame(g); dsGames.delete(g); }
+    else { M.FS.unlink(GAMES + g); if (g === UB) ubNames = undefined; mixedReady.delete(g); try { M.FS.unlink("/mixed/" + g); } catch {} sync(true); }
+    delete hacks[g]; saveHacks(); idCache.delete(g); refreshLists();
+    toast("Removed " + name);
+  });
+  let custom = false; try { custom = !!localStorage.getItem("pl-art-" + g); } catch {}
+  choose(name, st.lines.filter(Boolean).join(" · "), [
+    ["Play", () => (g === UB ? $("#ubBtn").click() : startGame(g)), "primary"],
+    ["Change label picture", () => { artTarget = g; $("#artInput").click(); }],
+    ...(custom ? [["Use the plain label", () => { try { localStorage.removeItem("pl-art-" + g); } catch {} labelArt.delete(g); refreshLists(); }]] : []),
+    ["Export save", exportSave],
+    ["Remove from this phone", remove],
+    ["Cancel", () => {}],
+  ]);
 }
 
 // ---------- input ----------
@@ -1911,7 +2037,7 @@ function openSheet() {
 }
 $("#menuBtn").onclick = $("#dsMenuBtn").onclick = openSheet;
 $("#splitMenuBtn").onclick = openSheet;
-$("#sheetClose").onclick = () => ($("#sheet").hidden = true);
+$("#sheetClose").onclick = $("#sheetX").onclick = () => ($("#sheet").hidden = true);
 $("#sheet").addEventListener("click", (e) => { if (e.target.id === "sheet") $("#sheet").hidden = true; });
 $("#hapticSel").onchange = () => { setHapticLevel($("#hapticSel").value); haptic("tap"); };
 $("#muteBtn").onclick = () => { muted = !muted; if (mode === "ds") { try { dsFrame()?.DS?.setMuted(muted); } catch {} } else M.setVolume(muted ? 0 : 1); $("#muteBtn").textContent = muted ? "Sound off" : "Sound on"; };
