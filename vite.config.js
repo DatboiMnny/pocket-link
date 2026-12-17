@@ -7,7 +7,7 @@ import { resolve } from "node:path";
 
 // the emulator uses threads (SharedArrayBuffer), which browsers only allow on a cross-origin isolated page
 export const ISOLATION = { "Cross-Origin-Opener-Policy": "same-origin", "Cross-Origin-Embedder-Policy": "require-corp" };
-const COPY = ["vendor", "art", "shaders", "mix", "ds.html", "coi-serviceworker.js", "manifest.json", "icon.svg", "icon-180.png", "icon-512.png"];
+const COPY = ["vendor", "art", "shaders", "ds.html", "coi-serviceworker.js", "manifest.json", "icon-64.png", "icon-180.png", "icon-512.png"];
 
 export default defineConfig({
   base: "./",

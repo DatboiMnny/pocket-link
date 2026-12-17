@@ -1,21 +1,21 @@
 // Pocket Link: a GBA player with link cable support, built on mGBA's WebAssembly core.
 // Game files are chosen by the user and stay in this browser's storage (IndexedDB). Nothing is uploaded.
 import mGBA from "./vendor/mgba/mgba.wrapper.js";
-import { applyMix } from "./mix.js?v=2026.12.17-1";
-import * as DSS from "./ds-store.js?v=2026.12.17-1";
-import * as WORLD from "./world.js?v=2026.12.17-1";
-import { createWorldMap } from "./worldmap.js?v=2026.12.17-1";
-import { SPECIES } from "./species.js?v=2026.12.17-1";
-import { initFriends } from "./friends.js?v=2026.12.17-1";
-import { initProgress } from "./progress.js?v=2026.12.17-1";
-import { quickStart, quickStartGames, cleanName, QuickStartError } from "./quickstart.js?v=2026.12.17-1";
-import { haptic, hapticsSupported, hapticLevel, setHapticLevel } from "./haptics.js?v=2026.12.17-1";
-import { captureWasmMemory, createGbaMemory } from "./gbamem.js?v=2026.12.17-1";
-import { patchShinyOdds, createShinyWatch, SHINY_ODDS } from "./shiny.js?v=2026.12.17-1";
-import { createTogether } from "./together.js?v=2026.12.17-1";
-import { applyPatch, patchKind, PatchError } from "./patch.js?v=2026.12.17-1";
-import { is7z, extract7z, ArchiveError } from "./sevenz.js?v=2026.12.17-1";
-import { readSkin, SkinView, SkinError, SYSTEM_NAMES } from "./skins.js?v=2026.12.17-1";
+import * as DSS from "./ds-store.js?v=2026.12.17-2";
+import * as WORLD from "./world.js?v=2026.12.17-2";
+import { createWorldMap } from "./worldmap.js?v=2026.12.17-2";
+import { SPECIES } from "./species.js?v=2026.12.17-2";
+import { initFriends } from "./friends.js?v=2026.12.17-2";
+import { initProgress } from "./progress.js?v=2026.12.17-2";
+import { quickStart, quickStartGames, cleanName, QuickStartError } from "./quickstart.js?v=2026.12.17-2";
+import { haptic, hapticsSupported, hapticLevel, setHapticLevel } from "./haptics.js?v=2026.12.17-2";
+import { captureWasmMemory, createGbaMemory } from "./gbamem.js?v=2026.12.17-2";
+import { patchShinyOdds, createShinyWatch, SHINY_ODDS } from "./shiny.js?v=2026.12.17-2";
+import { createTogether } from "./together.js?v=2026.12.17-2";
+import { applyPatch, patchKind, PatchError } from "./patch.js?v=2026.12.17-2";
+import { is7z, extract7z, ArchiveError } from "./sevenz.js?v=2026.12.17-2";
+import { readSkin, SkinView, SkinError, SYSTEM_NAMES } from "./skins.js?v=2026.12.17-2";
+import { createCardTable, feltDataURL } from "./cardtable.js?v=2026.12.17-2";
 
 captureWasmMemory(); // must run before the emulator starts, so the shiny alert can read the game
 
@@ -23,7 +23,7 @@ const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const BUTTONS = ["a", "b", "select", "start", "right", "left", "up", "down", "r", "l"];
 const GAMES = "/data/games/", SAVES = "/data/saves/", LINKDIR = "/data/link/";
-const VERSION = "2026.12.17-1";
+const VERSION = "2026.12.17-2";
 const PEER_PREFIX = "pocketlink-";
 // Optional self-hosted PeerJS server: ?peerserver=host:port (used for testing). Default is the free PeerJS cloud.
 const PEER_OPTS = (() => {
@@ -65,6 +65,7 @@ const exists = (p) => M.FS.analyzePath(p).exists;
 const base = (name) => name.replace(/\.[^.]+$/, "");
 const pretty = (name) => {
   const i = dsGames.has(name) || (M && /\.gba$/i.test(name) && exists(GAMES + name)) ? identify(name) : null;
+  if (hacks[name]) return hacks[name].name;
   return i?.name ? "Pokémon " + i.name : base(name).replace(/[_]+/g, " ");
 };
 // DS games live in their own storage (ds-store.js); these maps mirror what's there.
@@ -161,12 +162,19 @@ const KNOWN_DS = {
 const LANG = { E: "English", P: "English (EU)", J: "Japanese", F: "French", D: "German", S: "Spanish", I: "Italian" };
 const idCache = new Map();
 const UB = "Pokemon Unbound.gba"; // the fan game, built on the phone from your own FireRed and its patch
+// ROM hacks you added (built here from a patch, or added ready-made): { file: { name, base } }. They're
+// their own games: the game they're built on (FireRed, Platinum…) doesn't give them its extras.
+const hacks = (() => { try { return JSON.parse(localStorage.getItem("pl-hacks")) || {}; } catch { return {}; } })();
+function saveHacks() { try { localStorage.setItem("pl-hacks", JSON.stringify(hacks)); } catch {} }
+const isHack = (g) => g === UB || !!hacks[g];
 function identify(g) {
   if (idCache.has(g)) return idCache.get(g);
   let info = null;
   try {
-    if (g === UB) {
-      // its own game: no game code, so FireRed's extras (mixed regions, shiny odds, map) stay off
+    if (hacks[g]) {
+      info = { name: hacks[g].name, code: "", hack: true, ds: dsGames.has(g) || undefined };
+    } else if (g === UB) {
+      // its own game: no game code, so FireRed's extras (shiny odds, map) stay off
       info = { name: "Unbound", code: "", hack: true };
     } else if (dsGames.has(g)) {
       const code = dsGames.get(g).code || "", k = KNOWN_DS[code.slice(0, 3)];
@@ -198,33 +206,20 @@ function renderNeed(games) {
   }
 }
 
-// ---------- Mixed regions ----------
-// FireRed/LeafGreen get both versions' wild Pokémon; Ruby/Sapphire/Emerald get all three versions'. The patched copy lives only in memory (/mixed),
-// the original file and the save are untouched, so switching it off is instant.
-let mixOn = (() => { try { return localStorage.getItem("pl-mix") !== "0"; } catch { return true; } })();
-const mixedReady = new Map();
-let mixData = null;
-// The copy of a game we actually run: Gen 3 Pokémon get mixed regions and the better shiny odds,
-// both applied in memory to a copy (the player's file is never changed).
+const mixedReady = new Map(); // the in-memory copy each game runs on (better shiny odds)
+// The copy of a game we actually run: Gen 3 Pokémon get the better shiny odds, applied in memory to a
+// copy (the player's file is never changed).
 async function romPath(g) {
   const info = identify(g), v = info?.code?.slice(0, 3);
   const gen3 = ["BPR", "BPG", "AXV", "AXP", "BPE"].includes(v);
-  const doMix = mixOn && gen3, doShiny = gen3;
+  const doShiny = gen3;
   shinyBoosted.set(g, false);
-  if (!doMix && !doShiny) return GAMES + g;
-  const key = (doMix ? "mix" : "") + (doShiny ? "+shiny" : "");
+  if (!doShiny) return GAMES + g;
+  const key = "shiny";
   const ready = mixedReady.get(g);
   if (ready?.key === key) { shinyBoosted.set(g, ready.boosted); return ready.path; }
   const orig = M.FS.readFile(GAMES + g);
   let rom = orig, boosted = false;
-  if (doMix) {
-    try {
-      mixData ||= await (await fetch("mix/region-mix.json")).json();
-      const r = applyMix(rom, mixData[v]);
-      if (!r.tables) toast("Mixed regions doesn't recognise this copy, playing it unmixed", 3500);
-      else { rom = r.rom; console.log(`Mixed regions: ${r.tables} encounter tables changed, ${r.missing}/${r.patterns} patterns not found`); }
-    } catch (e) { console.warn(e); }
-  }
   if (doShiny) {
     const r = patchShinyOdds(rom);
     if (r.sites) { rom = r.rom; boosted = true; console.log(`Shiny odds 1 in ${SHINY_ODDS}: ${r.sites} checks changed`); }
@@ -268,11 +263,9 @@ $("#journeyReset").onclick = () => {
   journey = { on: true, unlocked: [], manual: {} }; saveJourney(); $("#journeyToggle").checked = true;
   toast("Pick your starting region on the map", 3000);
 };
-$("#mixToggle").checked = mixOn;
-$("#mixToggle").onchange = (e) => { mixOn = e.target.checked; try { localStorage.setItem("pl-mix", mixOn ? "1" : "0"); } catch {} toast(mixOn ? "Mixed regions on" : "Mixed regions off"); };
 
 // ---------- START -> pick a region ----------
-// With mixed regions every version of a region plays the same, so each region is one choice.
+// Each region is one choice on the map (the version picked under Games, saves & settings).
 // The version used is the one you picked before, else one that already has a save, else the default.
 const REGIONS = [
   { id: "Kanto", order: ["FireRed", "LeafGreen"], color: "#e8452c", blurb: "Pallet Town, the Sevii Islands, the original 151" },
@@ -364,6 +357,7 @@ function renderRegions(games) {
   for (const r of REGIONS) wmCtx[r.id] = regionStatus(r, games);
   wm.render(wmCtx);
   $("#startSub").textContent = Object.values(wmCtx).some((c) => !c.locked) ? "Open the world map" : "Add your games first";
+  $("#mapSub").textContent = Object.values(wmCtx).some((c) => !c.locked) ? "Fast travel" : "Add games first";
   renderCard();
   // which copy each region runs on (only matters if you added more than one)
   const rv = $("#regionVersions");
@@ -546,6 +540,292 @@ $("#startBtn").onclick = () => {
 $$("[data-home]").forEach((b) => (b.onclick = () => show("home")));
 
 // ---------- library ----------
+// ---------- the card table (home) ----------
+// Home is a green table of pixel-art cards: ROM hacks, Classics (then GBA / DS, then the games) and Friends.
+const GAME_COLORS = {
+  FireRed: ["#d8432c", "#b4301d"], LeafGreen: ["#4caf50", "#2e8b3a"], Ruby: ["#c62839", "#9c1a2a"], Sapphire: ["#2d5fc4", "#1f4596"],
+  Emerald: ["#1fa36b", "#147a50"], HeartGold: ["#e0a526", "#b8801a"], SoulSilver: ["#a9b4c2", "#7f8a99"], Diamond: ["#6fa8dc", "#4b84b8"],
+  Pearl: ["#e7a6c0", "#c47f9c"], Platinum: ["#8b96a8", "#646f82"], Black: ["#3a3f4a", "#22262e"], White: ["#dfe3e8", "#b9c0c9"],
+  "Black 2": ["#2b3a55", "#1a2438"], "White 2": ["#d9e2ec", "#aebccc"],
+};
+const HACK_COLORS = [["#7a3fc8", "#5a2c96"], ["#c43f8e", "#962c6b"], ["#d07a1f", "#a35c12"], ["#2b9fb3", "#1d7888"], ["#5b8f2a", "#426b1c"]];
+const cartImgs = {}, tintCache = new Map();
+for (const k of ["gba", "ds"]) { const im = new Image(); im.onload = () => { cartImgs[k] = im; if (table.level !== "home") table.refresh(); }; im.src = `art/cart-${k}.png`; }
+// A cartridge like the real one for its console (a GBA cartridge, or a DS game card), with the game's
+// title on a label in its colours, in a tiny 3x5 pixel font.
+const FONT3x5 = {
+  A: "010101111101101", B: "110101110101110", C: "011100100100011", D: "110101101101110", E: "111100110100111", F: "111100110100100",
+  G: "011100101101011", H: "101101111101101", I: "111010010010111", J: "001001001101010", K: "101101110101101", L: "100100100100111",
+  M: "101111111101101", N: "110101101101101", O: "010101101101010", P: "110101110100100", Q: "010101101110011", R: "110101110101101",
+  S: "011100010001110", T: "111010010010010", U: "101101101101111", V: "101101101101010", W: "101101111111101", X: "101101010101101",
+  Y: "101101010010010", Z: "111001010100111", 0: "111101101101111", 1: "010110010010111", 2: "110001010100111", 3: "110001010001110",
+  4: "101101111001001", 5: "111100110001110", 6: "011100111101111", 7: "111001010010010", 8: "111101111101111", 9: "111101111001110",
+  "-": "000000111000000", "&": "010101010101011", "!": "010010010000010", "'": "010010000000000", ".": "000000000000010", ":": "000010000010000", " ": "000000000000000",
+};
+const BODY = { Emerald: "#2fae78", Black: "#3a3f4a", "Black 2": "#2b3550", White: "#f2f2f2", "White 2": "#e8eef5" }; // carts that weren't plain grey
+function labelLines(title, maxChars) {
+  const words = title.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/[^A-Z0-9&!'.: -]/g, "").split(/\s+/).filter(Boolean);
+  const out = [];
+  for (const w of words) {
+    const last = out[out.length - 1];
+    if (last && (last + " " + w).length <= maxChars) out[out.length - 1] = last + " " + w;
+    else out.push(w.slice(0, maxChars));
+  }
+  return out.slice(0, 3);
+}
+function cartArt(kind, hex, title = "", body = null) {
+  const im = cartImgs[kind];
+  if (!im) return `art/cart-${kind}.png`;
+  const key = [kind, hex, title, body].join("|");
+  if (tintCache.has(key)) return tintCache.get(key);
+  const c = document.createElement("canvas"), w = (c.width = im.naturalWidth), h = (c.height = im.naturalHeight);
+  const x = c.getContext("2d"); x.drawImage(im, 0, 0);
+  const d = x.getImageData(0, 0, w, h), p = d.data, rgb = (hx) => [1, 3, 5].map((i) => parseInt(hx.slice(i, i + 2), 16));
+  // the label: the bright area of the plain cartridge
+  let x0 = w, y0 = h, x1 = -1, y1 = -1;
+  for (let y = 0; y < h; y++) for (let xx = 0; xx < w; xx++) {
+    const i = (y * w + xx) * 4;
+    if (p[i + 3] && (p[i] + p[i + 1] + p[i + 2]) / 765 > 0.86) { x0 = Math.min(x0, xx); y0 = Math.min(y0, y); x1 = Math.max(x1, xx); y1 = Math.max(y1, y); }
+  }
+  if (body) { // a coloured shell, keeping the shading
+    const b = rgb(body);
+    for (let i = 0; i < p.length; i += 4) {
+      if (!p[i + 3]) continue;
+      const y = Math.floor(i / 4 / w), xx = (i / 4) % w;
+      if (xx >= x0 && xx <= x1 && y >= y0 && y <= y1) continue;
+      const L = (p[i] + p[i + 1] + p[i + 2]) / 765, k = Math.min(1.35, L * 1.45);
+      p[i] = b[0] * k; p[i + 1] = b[1] * k; p[i + 2] = b[2] * k;
+    }
+  }
+  x.putImageData(d, 0, 0);
+  // the label is drawn at twice the cartridge's resolution, so its title can be read on a small card
+  const c2 = document.createElement("canvas"); c2.width = w * 2; c2.height = h * 2;
+  const x2 = c2.getContext("2d"); x2.imageSmoothingEnabled = false; x2.drawImage(c, 0, 0, w * 2, h * 2);
+  if (x1 > x0 + 8 && y1 > y0 + 8) {
+    const x = x2, [a, b2] = [hex, shade(hex, -0.28)];
+    const lx = (x0 + 1) * 2, ly = (y0 + 1) * 2, lw = (x1 - x0 - 1) * 2, lh = (y1 - y0 - 1) * 2;
+    x.fillStyle = b2; x.fillRect(lx, ly, lw, lh);
+    x.fillStyle = a; x.fillRect(lx, ly, lw, Math.ceil(lh * 0.62));
+    x.fillStyle = "rgba(255,255,255,.25)"; x.fillRect(lx, ly, lw, 1);
+    // little sparkles, so the label isn't flat
+    x.fillStyle = "rgba(255,255,255,.55)";
+    for (const [u, v] of [[0.15, 0.2], [0.82, 0.3], [0.7, 0.12], [0.25, 0.48]]) x.fillRect(lx + Math.floor(u * lw), ly + Math.floor(v * lh), 2, 2);
+    // the biggest text that fits: 3 or 2 label pixels per font pixel
+    let px = 3, lines = labelLines(title, Math.floor((lw - 4) / 12));
+    if (lines.length > 2 || lines.some((t) => t.length * 12 - 3 > lw - 4)) { px = 2; lines = labelLines(title, Math.floor((lw - 4) / 8)); }
+    const lineH = 6 * px, top = ly + Math.max(3, Math.floor((lh * 0.62 - lines.length * lineH) / 2) + px);
+    lines.forEach((t, li) => {
+      const tw = t.length * 4 * px - px, sx = lx + Math.floor((lw - tw) / 2), sy = top + li * lineH;
+      for (let ci = 0; ci < t.length; ci++) {
+        const g = FONT3x5[t[ci]] || FONT3x5[" "];
+        for (let r = 0; r < 5; r++) for (let q = 0; q < 3; q++) if (g[r * 3 + q] === "1") {
+          const gx = sx + (ci * 4 + q) * px, gy = sy + r * px;
+          x.fillStyle = "#1b1209"; x.fillRect(gx + 1, gy + 2, px, px);
+          x.fillStyle = "#fff8e0"; x.fillRect(gx, gy, px, px);
+        }
+      }
+    });
+  }
+  const url = c2.toDataURL(); tintCache.set(key, url); return url;
+}
+function shade(hex, f) {
+  const v = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).map((n) => Math.round(f < 0 ? n * (1 + f) : n + (255 - n) * f));
+  return "#" + v.map((n) => n.toString(16).padStart(2, "0")).join("");
+}
+// what a game's card says: whose save it is, and how far along
+function gameStats(g) {
+  if (isDS(g)) return { lines: [hasSave(g) ? "Has a save" : "New game", "Nintendo DS"] };
+  if (!hasSave(g)) return { lines: ["New game", "Tap to start"] };
+  try {
+    const bytes = M.FS.readFile(SAVES + base(g) + ".sav");
+    const fam = g === UB ? "frlg" : hacks[g] ? null : WORLD.FAMILY[identify(g)?.name];
+    const p = fam ? WORLD.readProgress(bytes, fam, g === UB) : null;
+    if (!p) return { lines: ["Has a save", "GBA"] };
+    const time = `${p.hours}h ${String(p.minutes).padStart(2, "0")}m`;
+    if (g === UB) return { lines: [p.name || "Trainer", time] };
+    return { lines: [p.name || "Trainer", p.champion ? "Champion! " + time : `${p.badges} badge${p.badges === 1 ? "" : "s"} · ${time}`], champion: p.champion };
+  } catch { return { lines: ["Has a save", "GBA"] }; }
+}
+const sortGames = (list) => { const order = REGIONS.flatMap((r) => r.order); return list.sort((a, b) => order.indexOf(identify(a)?.name) - order.indexOf(identify(b)?.name) || pretty(a).localeCompare(pretty(b))); };
+function gameCard(g) {
+  const id = identify(g), nm = hacks[g] ? hacks[g].name : g === UB ? "Unbound" : id?.name || pretty(g), ds = isDS(g);
+  const col = GAME_COLORS[id?.name] && !isHack(g) ? GAME_COLORS[id.name] : isHack(g) ? HACK_COLORS[Math.floor((nm.charCodeAt(0) || 0) % HACK_COLORS.length)] : ["#5a6b7d", "#435263"];
+  const st = gameStats(g);
+  return {
+    key: "g-" + g, title: nm, lines: st.lines, win: col, foil: st.champion ? "rainbow" : "soft",
+    art: g === UB ? "art/unbound.jpg" : cartArt(ds ? "ds" : "gba", col[0], nm, isHack(g) ? null : BODY[id?.name] || null), artFit: g === UB,
+    tap: () => (g === UB ? $("#ubBtn").click() : startGame(g)), hold: () => gameMenu(g),
+  };
+}
+const addCard = (key, title, lines, tap) => ({ key, title, lines, ghost: true, win: ["#2c5e3a", "#24502f"], tap });
+const plural = (k, w) => `${k} ${w}${k === 1 ? "" : "s"}`;
+function tableLevel(key) {
+  const games = M ? allGames() : [];
+  const hackList = games.filter(isHack), classics = games.filter((g) => !isHack(g));
+  const gba = classics.filter((g) => !isDS(g)), ds = classics.filter(isDS);
+  const fb = $("#friendsBadge");
+  if (key === "home") return { title: "Your table", hint: "Tap a card to open it. Tilt your phone to see the foil.", cards: [
+    { key: "hacks", title: "ROM hacks", lines: [plural(hackList.length, "game"), "GBA & DS"], art: "art/card-hacks.png", win: ["#5b2a9c", "#43206f"], foil: "rainbow", tap: () => table.show("hacks") },
+    { key: "classics", title: "Classics", lines: [plural(classics.length, "game"), "The originals"], art: "art/card-classics.png", win: ["#3a7bd5", "#2a5fb0"], tap: () => table.show("classics") },
+    { key: "friends", title: "Friends", lines: ["Trade, battle", "and show off"], art: "art/card-friends.png", win: ["#2f9e8f", "#227a6e"], badge: fb.hidden ? "" : fb.textContent, tap: () => $("#friendsBtn").click() },
+  ] };
+  if (key === "classics") return { title: "Classics", back: "home", cards: [
+    { key: "c-gba", title: "GBA", lines: [plural(gba.length, "game"), "Game Boy Advance"], art: "art/card-gba.png", win: ["#6b4bc4", "#5238a0"], tap: () => table.show("gba") },
+    { key: "c-ds", title: "DS", lines: [plural(ds.length, "game"), "Nintendo DS"], art: "art/card-ds.png", win: ["#7d8796", "#5f6877"], tap: () => table.show("ds") },
+  ] };
+  if (key === "gba" || key === "ds") {
+    const list = sortGames(key === "gba" ? gba : ds);
+    return { title: key === "gba" ? "Game Boy Advance" : "Nintendo DS", back: "classics", hint: list.length ? "Tap to play. Press and hold for its options." : "Add your own games: they stay on this phone.",
+      cards: [...list.map(gameCard), addCard("add-" + key, "Add game", ["Your own", "game file"], () => $("#addGameBtn").click())] };
+  }
+  if (key === "hacks") {
+    const ubCard = exists(GAMES + UB) ? gameCard(UB) : { key: "g-ub", title: "Unbound", lines: ["Set up once", "with FireRed"], art: "art/unbound.jpg", artFit: true, win: ["#5b2a9c", "#43206f"], foil: "soft", tap: () => $("#ubBtn").click() };
+    return { title: "ROM hacks", back: "home", hint: "Fan-made games, built on this phone from your own game and the hack's patch. Press and hold a card for its options.",
+      cards: [ubCard, ...sortGames(hackList.filter((g) => g !== UB)).map(gameCard), ...RECOMMENDED.filter((r) => !recAdded(r.id)).map(recCard), addCard("add-hack", "Add a hack", ["GBA or DS:", "patch + game"], () => openHackAdd())] };
+  }
+  return null;
+}
+const table = createCardTable($("#table"), { levels: tableLevel, active: () => !mode && $("#home").classList.contains("active"), haptic });
+document.documentElement.style.setProperty("--felt", `url(${feltDataURL()})`);
+table.show("home");
+$("#mapBtn").onclick = () => $("#startBtn").onclick();
+
+// ---------- add a ROM hack ----------
+// Recommended hacks: a card each until you've added it. Pocket Link doesn't download anything: the card
+// says which game the hack needs and where its creators share the patch.
+const RECOMMENDED = [
+  { id: "boundless-black-2", name: "Boundless Black 2", sys: "DS", base: "Black 2", codes: ["IRE"], color: "#2b3550",
+    about: "A fan-made Nintendo DS hack of Pokémon Black 2.",
+    needs: "your own Pokémon Black 2 (Nintendo DS), backed up from your cartridge. Its creators say which exact copy the patch needs: if yours is different, Pocket Link says so instead of making a broken game.",
+    where: "Get the patch from the hack's own page or Discord. Don't use “pre-patched” game downloads. Black 2 is a big game (512 MB), so building it takes a few minutes: keep the screen on." },
+  { id: "radical-red", name: "Radical Red", sys: "GBA", base: "FireRed", codes: ["BPRE"], color: "#c0392b",
+    about: "A tougher take on FireRed, with Pokémon and moves from later games.",
+    needs: "your own Pokémon FireRed (US, version 1.0), backed up from your cartridge.",
+    where: "Get the .ups patch from the hack's official PokéCommunity thread.", url: "https://www.pokecommunity.com/threads/437688/" },
+];
+const recAdded = (id) => Object.values(hacks).some((h) => h.rec === id);
+function recCard(r) {
+  return { key: "rec-" + r.id, title: r.name, lines: ["Recommended", `Needs ${r.base}`], win: [r.color, shade(r.color, -0.3)], foil: "soft", rec: true,
+    art: cartArt(r.sys === "DS" ? "ds" : "gba", r.color, r.name, r.sys === "DS" ? BODY["Black 2"] : null), tap: () => openHackAdd(r) };
+}
+const hk = { patch: null, patchName: "", file: null, fileName: "", busy: false, rec: null };
+function openHackAdd(rec) {
+  hk.rec = rec?.id ? rec : null;
+  show("hackadd");
+  const box = $("#hkRec");
+  box.hidden = !hk.rec;
+  if (hk.rec) {
+    box.replaceChildren();
+    const h = document.createElement("h2"); h.textContent = rec.name;
+    const mk = (label, text) => { const p = document.createElement("p"); p.className = "hint"; const b = document.createElement("b"); b.textContent = label; p.append(b, " " + text); return p; };
+    box.append(h, mk("What it is:", rec.about), mk("You need:", rec.needs), mk("The patch:", rec.where));
+    if (rec.url) { const a = document.createElement("a"); a.href = rec.url; a.target = "_blank"; a.rel = "noopener"; a.className = "btn"; a.textContent = "Open the official page"; const row = document.createElement("div"); row.className = "row"; row.append(a); box.append(row); }
+    $("#hkName").value = rec.name;
+    $("#hkReadyName").value = rec.name;
+  }
+  const sel = $("#hkBase");
+  sel.innerHTML = '<option value="">Pick the game it patches…</option>';
+  const fits = (g) => hk.rec && hk.rec.codes.some((c) => (identify(g)?.code || "").startsWith(c));
+  const list = sortGames(allGames().filter((x) => !isHack(x))).sort((a, b) => fits(b) - fits(a));
+  for (const g of list) { const o = document.createElement("option"); o.value = g; o.textContent = pretty(g) + (isDS(g) ? " (DS)" : ""); sel.append(o); }
+  const best = list.find(fits);
+  if (best) sel.value = best;
+  hkRender();
+}
+function hkRender() {
+  $("#hkPatchInfo").textContent = hk.patch ? "✓ " + hk.patchName : "";
+  $("#hkBaseInfo").textContent = hk.file ? "✓ " + hk.fileName : "";
+  $("#hkBase").disabled = !!hk.file;
+  $("#hkBuild").disabled = hk.busy || !hk.patch || !(hk.file || $("#hkBase").value) || !$("#hkName").value.trim();
+}
+$("#hkBase").onchange = $("#hkName").oninput = hkRender;
+$("#hkPatchBtn").onclick = () => $("#hkPatchInput").click();
+$("#hkPatchInput").onchange = async (e) => {
+  const f = e.target.files?.[0];
+  if (!f) return;
+  try {
+    let bytes;
+    try { bytes = await gbaFromFile(f, (n) => /\.(ups|bps|ips|xdelta|vcdiff)$/i.test(n)); }
+    catch { e.target.value = ""; return toast("Couldn't find a patch file in that. Unzip it and pick the patch inside.", 5000); }
+    e.target.value = "";
+    if (!patchKind(bytes)) return toast("That isn't a patch Pocket Link can read (.ups, .bps, .ips or .xdelta).", 4500);
+    hk.patch = bytes; hk.patchName = f.name;
+    if (!$("#hkName").value.trim()) $("#hkName").value = base(f.name).replace(/[_]+/g, " ").replace(/\s*\((patch|ups|bps|ips|xdelta)\)\s*/ig, " ").trim().slice(0, 32);
+    hkRender();
+  } catch (err) { console.error(err); e.target.value = ""; toast("Couldn't open that file: " + (err?.message || err), 5000); }
+};
+$("#hkBaseBtn").onclick = () => $("#hkBaseInput").click();
+$("#hkBaseInput").onchange = async (e) => {
+  const f = e.target.files?.[0];
+  if (!f) return;
+  try {
+    const bytes = await gbaFromFile(f, (n) => /\.(gba|nds)$/i.test(n));
+    e.target.value = "";
+    const kind = sniff(bytes) || (/\.nds$/i.test(f.name) ? "nds" : null);
+    if (kind !== "gba" && kind !== "nds") return toast("That isn't a GBA or DS game file.", 4000);
+    hk.file = new Blob([bytes]); hk.fileName = f.name;
+    hkRender();
+  } catch (err) { console.error(err); e.target.value = ""; toast(err instanceof ArchiveError ? err.message : "Couldn't open that file: " + (err?.message || err), 5000); }
+};
+// a file name for the new game that isn't taken yet
+function hackFile(name, ext) {
+  const b = safeName(name).replace(/\.+$/, "") || "ROM hack";
+  let f = b + ext, i = 2;
+  while (allGames().includes(f) || f === UB) f = `${b} (${i++})${ext}`;
+  return f;
+}
+async function storeHack(name, blob, from, rec) {
+  const head = new Uint8Array(await blob.slice(0, 0x400).arrayBuffer());
+  const ds = DSS.looksLikeDS(head), gba = !ds && sniff(head) === "gba";
+  if (!ds && !gba) throw new PatchError("The result isn't a GBA or DS game. Check the patch is for the game you picked.");
+  const file = hackFile(name, ds ? ".nds" : ".gba");
+  hacks[file] = { name, base: from || "", ...(rec ? { rec } : {}) }; saveHacks();
+  idCache.delete(file); mixedReady.delete(file);
+  if (ds) { const meta = await DSS.putGameBlob(file, blob); dsGames.set(file, meta); }
+  else { M.FS.writeFile(GAMES + file, new Uint8Array(await blob.arrayBuffer())); await sync(true); }
+  refreshLists();
+  return file;
+}
+$("#hkBuild").onclick = async () => {
+  if (hk.busy) return;
+  const name = $("#hkName").value.trim().slice(0, 32), g = $("#hkBase").value;
+  hk.busy = true; hkRender();
+  const say = (t) => ($("#hkStatus").textContent = t);
+  let lock = null, sink;
+  try { lock = await navigator.wakeLock?.request("screen"); } catch {}
+  try {
+    say("Building… 0%");
+    const src = hk.file || (isDS(g) ? await DSS.getGameBlob(g) : new Blob([M.FS.readFile(GAMES + g)]));
+    if (!src) throw new Error("couldn't find that game on this phone");
+    const dsSrc = DSS.looksLikeDS(new Uint8Array(await src.slice(0, 0x400).arrayBuffer()));
+    sink = dsSrc ? DSS.partSink("hack") : undefined; // a DS game is built in pieces on storage, not in memory
+    if (sink) await sink.clear();
+    const res = await applyPatch(hk.patch, src, (f) => say(`Building… ${Math.floor(f * 100)}%`), sink);
+    if (res.sourceOk === false) throw new PatchError("That isn't the exact game this patch was made for (its checksum is different), so the hack would be broken. Check the hack's page for which game and version it needs.");
+    if (res.mismatches) throw new PatchError("The result doesn't match what the patch expects. The patch file may be damaged: download it again from the hack's page.");
+    say("Saving it on this phone…");
+    const file = await storeHack(name, res.blob, hk.file ? hk.fileName : pretty(g), hk.rec?.id);
+    hk.patch = hk.file = null; hk.rec = null; hk.patchName = hk.fileName = ""; $("#hkName").value = "";
+    say("");
+    toast(`Done! ${name} is on your table.`, 4000);
+    show("home"); table.show("hacks");
+    if (isDS(file)) warnIfDamaged(file, `Done! ${name} is on your table.`);
+  } catch (e) {
+    console.error(e);
+    say(e instanceof PatchError ? e.message : "Couldn't build it: " + (e?.message || e));
+  } finally { sink?.clear().catch(() => {}); lock?.release().catch(() => {}); hk.busy = false; hkRender(); }
+};
+// a hack that's already patched: added like any game, then kept with the ROM hacks
+let addAsHack = null;
+$("#hkReadyBtn").onclick = () => { addAsHack = { name: $("#hkReadyName").value.trim().slice(0, 32), rec: hk.rec?.id }; $("#romInput").click(); };
+function markHack(file) {
+  if (!addAsHack) return;
+  const name = addAsHack.name || base(file).replace(/[_]+/g, " ").slice(0, 32), rec = addAsHack.rec;
+  addAsHack = null; hk.rec = null; $("#hkReadyName").value = "";
+  hacks[file] = { name, base: "", ...(rec ? { rec } : {}) }; saveHacks(); idCache.delete(file); mixedReady.delete(file);
+  show("home"); table.show("hacks");
+}
+
 function refreshLists() {
   try { ubRender(); } catch {}
   try { renderSkins(); } catch {}
@@ -576,6 +856,7 @@ function refreshLists() {
     }
   }
   renderRegions(games);
+  table.refresh();
   $("#manageBox").open = !games.length;
   // the setup guide folds away once there's a game to play
   $("#needBox").open = !games.length;
@@ -709,7 +990,8 @@ async function warnIfDamaged(name, okMsg) {
 const head8 = async (f) => new Uint8Array(await f.slice(0, 8).arrayBuffer());
 const is7zFile = async (f) => is7z(await head8(f).catch(() => new Uint8Array(0)));
 
-$("#addGameBtn").onclick = () => $("#romInput").click();
+$("#addGameBtn").onclick = () => { addAsHack = null; $("#romInput").click(); };
+$("#romInput").addEventListener("cancel", () => (addAsHack = null));
 // What kind of file is this, judged by its bytes (some phone pickers drop or change the file name).
 function sniff(bytes) {
   if (bytes.length > 4 && bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04) return "zip";
@@ -720,7 +1002,7 @@ function sniff(bytes) {
 }
 $("#romInput").onchange = async (e) => {
   const input = e.target, f = input.files && input.files[0];
-  if (!f) return;
+  if (!f) { addAsHack = null; return; }
   if (!M) { input.value = ""; return toast("Still starting up. Try again in a moment.", 3000); }
   toast("Adding game…", 20000);
   try {
@@ -732,7 +1014,7 @@ $("#romInput").onchange = async (e) => {
       toast("Unpacking the .7z… 0%", 600000);
       const r = await open7z(f, isGameName, (pc) => toast(`Unpacking the .7z… ${pc}%. Keep this screen open.`, 600000)).finally(() => lock?.release().catch(() => {}));
       input.value = "";
-      if (r.ds) return warnIfDamaged(r.name, "Added " + pretty(r.name));
+      if (r.ds) { markHack(r.name); return warnIfDamaged(r.name, "Added " + pretty(r.name)); }
       ({ name, bytes } = r);
     } else {
       // read before clearing the picker: on some iPhones clearing it first loses the file
@@ -752,6 +1034,7 @@ $("#romInput").onchange = async (e) => {
       const meta = await DSS.putGame(name, bytes);
       bytes = null;
       dsGames.set(name, meta); idCache.delete(name);
+      markHack(name);
       if (await progress?.adopt(name).catch(() => false)) dsSaves.add(name);
       refreshLists();
       return warnIfDamaged(name, "Added " + pretty(name));
@@ -759,6 +1042,7 @@ $("#romInput").onchange = async (e) => {
     if (!/\.(gba|gbc|gb)$/i.test(name)) name = base(name) + (kind === "gb" ? ".gb" : ".gba");
     idCache.delete(name); mixedReady.delete(name);
     M.FS.writeFile(GAMES + name, bytes);
+    markHack(name);
     await sync(true);
     const adopted = await progress?.adopt(name).catch(() => false);
     refreshLists();
@@ -798,7 +1082,7 @@ async function gameMenu(g) {
   if (isDS(g)) {
     const c = prompt(`${pretty(g)} (DS)\n1. Export save\n2. Delete game from this device\n(type 1 or 2)`, "");
     if (c === "1") { const b = await DSS.getSave(g); b ? download(b, base(g) + ".sav") : toast("No save for this game yet"); }
-    else if (c === "2" && confirm(`Remove ${pretty(g)} from this device? Your save stays.`)) { await DSS.deleteGame(g); dsGames.delete(g); refreshLists(); }
+    else if (c === "2" && confirm(`Remove ${pretty(g)} from this device? Your save stays.`)) { await DSS.deleteGame(g); dsGames.delete(g); delete hacks[g]; saveHacks(); idCache.delete(g); refreshLists(); }
     return;
   }
   const choice = prompt(`${pretty(g)}\n1. Export save\n2. Delete game from this device\n(type 1 or 2)`, "");
@@ -807,7 +1091,7 @@ async function gameMenu(g) {
     if (exists(s)) download(M.FS.readFile(s), base(g) + ".sav"); else toast("No save for this game yet");
   } else if (choice === "2") {
     if (!confirm(`Remove ${pretty(g)} from this device? Your save stays.`)) return;
-    M.FS.unlink(GAMES + g); if (g === UB) ubNames = undefined; mixedReady.delete(g); try { M.FS.unlink("/mixed/" + g); } catch {} sync(true); refreshLists();
+    M.FS.unlink(GAMES + g); if (g === UB) ubNames = undefined; mixedReady.delete(g); delete hacks[g]; saveHacks(); idCache.delete(g); try { M.FS.unlink("/mixed/" + g); } catch {} sync(true); refreshLists();
   }
 }
 
@@ -1704,7 +1988,7 @@ function friendDeps() {
     onLinkStatus(fn) { linkStatusHook = fn; },
     onTogether: (code, name, m) => together?.onMessage(code, name, m),
     ubTrade,
-    badge(t) { $("#friendsBadge").textContent = t; $("#friendsBadge").hidden = !t; },
+    badge(t) { $("#friendsBadge").textContent = t; $("#friendsBadge").hidden = !t; if (table.level === "home") table.refresh(); },
     haptic,
     inGame: () => !!mode,
     // what you're playing right now (friends see it)
@@ -1739,7 +2023,7 @@ function friendDeps() {
             if (bus) { bus.refresh(); const live = WORLD.readLiveParty((a) => bus.b8(a), fam, lookup, max); if (live?.length) party = live; }
           } catch (e) { console.warn("live party", e); }
         }
-        if (p) out.push({ game: pretty(g), ...p, mixed: !ub && mixOn, fan: ub, now, party: (party || []).map((m) => battleInfo(g, m)) });
+        if (p) out.push({ game: pretty(g), ...p, fan: ub, now, party: (party || []).map((m) => battleInfo(g, m)) });
       }
       return out;
     },

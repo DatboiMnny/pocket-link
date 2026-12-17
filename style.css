@@ -764,3 +764,121 @@ button.fpmon:active{background:#eeeef4}
 .slot.one{grid-column:1/-1;display:grid;grid-template-columns:1fr auto auto;align-items:center;text-align:left}
 .slot.one span{display:grid;gap:2px}.slot.one small{font:500 11px var(--mono);letter-spacing:0;text-transform:none}
 .slot.one .btn{padding:8px 14px}
+
+/* =====================================================================
+   Pixel table theme: green felt, gold-framed cream plates, VT323 type,
+   chunky pixel buttons. Everything below overrides the older look.
+   ===================================================================== */
+:root{
+  --felt-c:#245533;--gold:#f2c84b;--gold-lo:#9c6618;--gold-hi:#fff1a8;--cream:#f3dba6;--px:#2a1a0c;
+  --purple:#6b38c6;--purple2:#4e2796;
+  --body:#245533;--plate:#f6e3b8;--plate2:#efd6a0;--ink:#2a1a0c;--muted:#6b4f2c;--line:rgba(42,26,12,.18);
+  --orange:#6b38c6;--orange2:#4e2796;
+  --sans:"VT323","Space Mono",monospace;
+  --key-sh:0 4px 0 var(--px);
+  --stripes:linear-gradient(90deg,var(--gold) 0 33%,#c43f8e 33% 66%,var(--purple) 66% 100%);
+  --pxframe:0 0 0 3px var(--px),inset 0 0 0 3px var(--gold),inset 0 0 0 5px var(--gold-lo);
+}
+html{background:var(--felt-c)}
+html,body{font:400 20px/1.2 var(--sans);color:var(--ink)}
+body{background:var(--felt) 0 0/96px 96px,var(--felt-c);background-attachment:fixed;image-rendering:auto}
+a{color:var(--purple2)}
+h1{font:400 34px/1 var(--crtfont);letter-spacing:.02em}
+h2{font:400 26px/1 var(--crtfont);letter-spacing:.04em;text-transform:uppercase}
+h2::before{width:10px;height:10px;border-radius:0;background:var(--gold);box-shadow:0 0 0 2px var(--px);transform:rotate(45deg);margin:0 4px 0 2px}
+h3{font:400 24px/1 var(--crtfont)}
+.top h1{font-size:32px}
+.btn.icon{font-size:40px;line-height:30px}
+.top h1,.brand h1{color:var(--gold-hi);text-shadow:0 3px 0 var(--px),2px 0 0 var(--px),-2px 0 0 var(--px),0 -2px 0 var(--px)}
+.brand h1{font-size:40px;text-transform:uppercase;letter-spacing:.04em}
+.brand p{color:#cfe8d3;font:400 18px/1 var(--crtfont);letter-spacing:.12em}
+.brand p::before{border-radius:0;height:6px}
+.logo{width:52px;height:52px;border-radius:0;background:none;border:0;box-shadow:0 0 0 3px var(--px),0 6px 0 rgba(0,0,0,.35);image-rendering:pixelated}
+
+/* panels: a cream plate in a gold pixel frame, with a hard drop shadow on the felt */
+.glass{background:var(--plate);border:0;border-radius:0;box-shadow:var(--pxframe),0 9px 0 rgba(8,28,14,.55)}
+.glass::before{display:none}
+.card-head .btn{margin-right:0}
+.card{padding:18px 18px 20px;margin:6px 4px 24px}
+.hint{font-size:19px;line-height:1.15;color:var(--muted)}
+.notice{border-radius:0;box-shadow:0 0 0 3px var(--px),0 6px 0 rgba(0,0,0,.4)}
+.foot{color:#cfe8d3;font:17px/1.3 var(--crtfont)}
+.foot a{color:var(--gold-hi)}
+
+/* buttons: chunky and square, pushed in when pressed */
+.btn{border:3px solid var(--px);border-radius:0;background:#fff4d8;font:400 20px/1 var(--crtfont);letter-spacing:.06em;padding:8px 14px 9px;box-shadow:inset -3px -3px 0 rgba(42,26,12,.18),inset 3px 3px 0 #fff,0 4px 0 var(--px)}
+.btn:active{transform:translateY(4px);box-shadow:inset -3px -3px 0 rgba(42,26,12,.18),inset 3px 3px 0 #fff,0 0 0 var(--px)}
+.btn.primary{background:var(--purple);color:#fff;text-shadow:2px 2px 0 var(--purple2);box-shadow:inset -3px -3px 0 var(--purple2),inset 3px 3px 0 #9b6be6,0 4px 0 var(--px)}
+.btn.danger{color:#b3261e}
+.btn.small{font-size:18px;padding:6px 10px;border-radius:0}
+.btn.icon{width:46px;height:46px;font-size:30px}
+.top .btn.icon{background:var(--gold);box-shadow:inset -3px -3px 0 var(--gold-lo),inset 3px 3px 0 var(--gold-hi),0 4px 0 var(--px)}
+select,input[type=text],input:not([type]),.tinput{border:3px solid var(--px)!important;border-radius:0!important;background:#fffaf0;font:400 20px/1.1 var(--crtfont);padding:6px 8px}
+.tinput{width:100%;margin:4px 0 10px}
+.tile,.list li,.chip,.code,.toast,.wmcard,.wm-opt,.tcard,.fbox,.fgame,.dresult,.ftabs,.fbar,.managesum,.qsbar,.abwell{border-radius:0!important}
+.toast{font:400 21px/1.15 var(--crtfont);border:3px solid var(--px);box-shadow:0 5px 0 rgba(0,0,0,.4)}
+.wmcard{box-shadow:var(--pxframe),0 9px 0 rgba(8,28,14,.55)!important;background:var(--plate)!important;border:0!important}
+.wm-opt{font:400 22px/1.1 var(--crtfont)!important}
+.list li{border:2px solid var(--line)}
+.managesum{font:400 22px/1 var(--crtfont)!important}
+.switch .txt small,.launchrow small{font-size:17px}
+
+/* home: the table */
+.homerow{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:2px 4px 26px}
+.pixbtn{appearance:none;display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:10px 12px 11px;border:0;background:var(--plate);cursor:pointer;text-align:left;
+  box-shadow:var(--pxframe),0 7px 0 rgba(8,28,14,.55);font:inherit;color:var(--ink)}
+.pixbtn b{font:400 24px/1 var(--crtfont);text-transform:uppercase}
+.pixbtn small{font:400 17px/1 var(--crtfont);color:var(--muted)}
+.pixbtn:active{transform:translateY(4px);box-shadow:var(--pxframe),0 3px 0 rgba(8,28,14,.55)}
+
+.ctable{margin:0 -8px 10px}
+.ct-head{display:flex;align-items:center;gap:10px;min-height:48px;padding:0 10px}
+.ct-title{margin:0;font:400 30px/1 var(--crtfont);color:var(--gold-hi);text-shadow:0 3px 0 var(--px),2px 0 0 var(--px),-2px 0 0 var(--px),0 -2px 0 var(--px);text-transform:none;letter-spacing:.02em}
+.ct-title::before{display:none}
+.ct-back,.ct-tilt{appearance:none;border:3px solid var(--px);background:var(--gold);color:var(--px);font:400 22px/1 var(--crtfont);cursor:pointer;
+  box-shadow:inset -3px -3px 0 var(--gold-lo),inset 3px 3px 0 var(--gold-hi),0 4px 0 var(--px)}
+.ct-back{width:44px;height:44px;font-size:34px;line-height:30px}
+.ct-tilt{margin-left:auto;padding:6px 10px;font-size:18px;white-space:nowrap;flex:none}
+.ct-title{flex:1;min-width:0}
+.ct-back:active,.ct-tilt:active{transform:translateY(4px);box-shadow:inset -3px -3px 0 var(--gold-lo),inset 3px 3px 0 var(--gold-hi)}
+.ct-cards{display:flex;flex-wrap:wrap;justify-content:center;gap:26px 18px;padding:16px 4px 14px;min-height:240px}
+.ct-hint{margin:0 12px;text-align:center;color:#cfe8d3;font:400 18px/1.15 var(--crtfont)}
+.ct-hint:empty{display:none}
+
+.pcard{position:relative;flex:0 0 auto;width:150px;height:204px;border:0;padding:0;background:none;cursor:pointer;color:var(--px);
+  touch-action:pan-y;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;
+  transform:translate(var(--mx,0px),var(--my,0px)) rotate(var(--rot,0deg))}
+.pcard:focus-visible{outline:3px dashed var(--gold-hi);outline-offset:6px}
+.pc-shadow{position:absolute;left:6px;right:2px;top:8px;bottom:-2px;background:rgba(6,24,12,.5);transform:translate(var(--sx,0px),var(--sy,8px))}
+.pc-body{position:absolute;inset:0;transform:perspective(560px) rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg)) scale(var(--lift,1))}
+.pc-body canvas{position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelated}
+.pc-art{position:absolute;left:18px;top:51px;width:114px;height:90px;object-fit:contain;image-rendering:pixelated;pointer-events:none;padding:4px}
+.pc-art.fill{object-fit:cover;padding:0}
+.pc-title{position:absolute;left:18px;right:18px;top:15px;height:24px;display:flex;align-items:center;justify-content:center;font:400 26px/1 var(--crtfont);text-transform:uppercase;white-space:nowrap;overflow:hidden;letter-spacing:.03em}
+.pc-title.long{font-size:21px;letter-spacing:0}
+.pc-title.longer{font-size:17px;letter-spacing:0}
+.pc-lines{position:absolute;left:18px;right:18px;top:152px;height:38px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;pointer-events:none}
+.pc-lines small{font:400 18px/1 var(--crtfont);white-space:nowrap;overflow:hidden;max-width:100%;text-overflow:ellipsis}
+.pc-lines small:empty{display:none}
+.pc-badge{position:absolute;top:-8px;right:-8px;min-width:30px;height:30px;padding:0 4px;background:#d8432c;color:#fff;border:3px solid var(--px);font:400 22px/24px var(--crtfont);font-style:normal;text-align:center}
+.pcard.ghost .pc-body::after{content:"+";position:absolute;left:18px;top:51px;width:114px;height:90px;display:flex;align-items:center;justify-content:center;font:400 84px/1 var(--crtfont);color:var(--gold-hi);text-shadow:4px 4px 0 var(--px)}
+.pcard.ghost .pc-shadow{background:rgba(6,24,12,.35)}
+@keyframes pc-deal{from{opacity:0;transform:translate(0,70px) rotate(calc(var(--rot,0deg) - 14deg)) scale(.8)}}
+@keyframes pc-dealback{from{opacity:0;transform:translate(0,-50px) rotate(calc(var(--rot,0deg) + 10deg)) scale(.85)}}
+.pcard.deal{animation:pc-deal .42s cubic-bezier(.2,.9,.3,1.25) both}
+.pcard.deal-back{animation:pc-dealback .36s cubic-bezier(.2,.9,.3,1.2) both}
+@media (min-width:600px){.pcard{width:200px;height:272px}.pc-art{left:24px;top:68px;width:152px;height:120px}.pc-title{left:24px;right:24px;top:20px;height:32px;font-size:32px}.pc-title.long{font-size:26px}.pc-title.longer{font-size:21px}.pc-lines{left:24px;right:24px;top:203px;height:50px}.pc-lines small{font-size:23px}.pcard.ghost .pc-body::after{left:24px;top:68px;width:152px;height:120px;font-size:110px}}
+/* in a game: the handheld sits on the felt too */
+html.playing body{background:var(--felt) 0 0/96px 96px,var(--felt-c)}
+.ptitle{font:400 22px/1 var(--crtfont)!important;letter-spacing:.04em}
+.view.play .playbar .btn,.view.dsplay .btn{font-size:18px}
+/* overlays in the pixel look */
+.welcome h2{font-size:28px}
+.welcome .lead{font:400 22px/1.15 var(--crtfont)}
+.welcome h3,.ubwarn h3{font:400 22px/1 var(--crtfont);color:var(--purple2);letter-spacing:.08em}
+.welcome ul,.sheet-body ul{font-size:19px;line-height:1.15}
+.sheet-body h2{font-size:24px}
+.sheet-body p{font-size:20px;line-height:1.15}
+.btn.wide{font-size:24px;padding:12px}
+.wm-h{font:400 28px/1 var(--crtfont)!important}
+.wm-say{font:400 21px/1.15 var(--crtfont)!important}

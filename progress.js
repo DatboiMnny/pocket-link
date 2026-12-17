@@ -5,7 +5,7 @@
 // from a 12-letter code. The encrypted file goes to the public relay (ntfy.sh) as an attachment, under
 // a topic name also made from the code. The other device types the code, finds the file, and unpacks it.
 // The relay only ever sees encrypted bytes, and deletes them after a few hours. Game files never move.
-import * as WORLD from "./world.js?v=2026.12.17-1";
+import * as WORLD from "./world.js?v=2026.12.17-2";
 
 const A32 = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // no 0/O, 1/I
 const STATES = "/data/states/", SKINS = "/data/skins/";
@@ -364,7 +364,7 @@ export function initProgress(D) {
   // file); a sync pulls what changed elsewhere, pushes what changed here, and asks when both changed.
   // Game files never sync. A save goes to whichever file holds that game on each device (by cartridge ID).
   const SYNC = "pl-sync", GH = D.GHAPI || "https://api.github.com", GIST_DESC = "Pocket Link sync (encrypted)";
-  const SYNC_KEYS = ["pl-friends", "pl-journey", "pl-mix", "pl-shiny"];
+  const SYNC_KEYS = ["pl-friends", "pl-journey", "pl-shiny"];
   let sc = (() => { try { return JSON.parse(localStorage.getItem(SYNC)) || null; } catch { return null; } })();
   const saveSc = () => { try { sc ? localStorage.setItem(SYNC, JSON.stringify(sc)) : localStorage.removeItem(SYNC); } catch {} };
   const b64e = (u8) => { let s = ""; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode(...u8.subarray(i, i + 0x8000)); return btoa(s); };

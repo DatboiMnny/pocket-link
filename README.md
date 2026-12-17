@@ -1,10 +1,23 @@
 # Pocket Link
 
-A phone-friendly Game Boy Advance and Nintendo DS player with GBA link cable support, for GitHub Pages. Built on the
+A phone-friendly player for Game Boy Advance and Nintendo DS ROM hacks and classics, with GBA link cable support, for GitHub Pages. Built on the
 [mGBA](https://mgba.io) WebAssembly core ([thenick775/mgba-wasm](https://www.npmjs.com/package/@thenick775/mgba-wasm), MPL-2.0).
 
 **No games are included.** You add your own game file from your device; it is stored only in your
 browser (IndexedDB) and never uploaded.
+
+## The card table
+
+Home is a green felt table of pixel-art cards (`cardtable.js`). Three cards to start: **ROM hacks**, **Classics** (then **GBA** or **DS**, then your games) and **Friends**. Tap a card to open it; press and hold a game for its options (export save, remove). Each game card shows its trainer, badges and play time from the save; games you've beaten get rainbow foil.
+- The cards lean with the phone's gyroscope (the angle you hold it at becomes "flat", so it works sitting or lying down), or under your finger, and a dithered foil stripe slides across the frame as they lean, never over the picture. On iPhone, tap **Tilt on** once to allow motion. Without a gyroscope they sway gently; with "reduce motion" on they stay still.
+- Frames, foil and the felt are drawn pixel by pixel in code; the pictures and the app icon were made with SpriteCook (original art: no game logos or characters).
+
+## ROM hacks
+
+**Add a hack** on the ROM hacks card builds a GBA or DS hack on the phone: pick the hack's patch (.ups, .bps, .ips or .xdelta, or the .zip it comes in) and the game it patches (one of your games, or a file), name it, and tap **Build it**. Patches that carry a checksum of the game they need (UPS, BPS, xdelta) refuse the wrong game instead of making a broken one. An already-patched .gba or .nds can be added too. Hacks are kept apart from the classics (`pl-hacks` in local storage): the game they're built on doesn't give them its extras (shiny odds, the world map, Quick start). Pokémon Unbound keeps its own guided setup.
+- **Recommended** cards until you've added them: Pokémon Unbound (GBA, from FireRed), Boundless Black 2 (DS, from Black 2) and Radical Red (GBA, from FireRed US 1.0). Each says what game it needs and where its creators share the patch; Pocket Link never downloads games or patches. DS hacks are built in pieces on storage, not in memory, so big games (Black 2 is 512 MB) fit.
+- Game cards show a cartridge like the real one for its console (a GBA cartridge or a DS game card) with the game's title on the label, in a 3×5 pixel font.
+- 3DS and 2DS games aren't supported: no 3DS emulator runs in a web browser at playable speed.
 
 ## Features
 - Play GBA (and GB/GBC) games with touch controls (multi-touch, sliding D-pad, diagonals) or a keyboard
@@ -53,8 +66,8 @@ Under Your progress: move a Pokémon from one GBA game to another (FireRed, Leaf
 The Friends button on the home screen opens a trainer card with your name (read from your save) and an 8-character friend code. Each friend is one line (online dot, what they're playing, a peek at their party). Tap it to see their games, badges, Pokédex, play time and party, plus Trade and Battle. "Send my code" shares a link that adds you when opened.
 - The Friends tab has three tabs: **Friends** (your list; **Edit** shows Remove), **Requests** (Poké Balls, friend requests, and what you sent that's still waiting, with Cancel) and **Add friend** (by code, a gift to any code, and People you may know).
 - Add friends by code. They get a request and add you back. Friends show as online while they have Pocket Link open. The app listens for requests whenever it's open, even before you have any friends, and a request waits in Friends until you answer it.
-- Friends see what you're playing (or that you're on the home screen) and your progress in each Game Boy Advance Pokémon game you have a save for. For FireRed, LeafGreen, Ruby, Sapphire and Emerald that's badges, Pokédex caught, play time, Champion, and whether mixed regions is on. For Pokémon Unbound it's your name and play time (and your party). Switch it off under Privacy. Offline friends show when they were last seen.
-- Friends see your party in each game, unless you switch that off under Privacy. In the game you're playing it's your party right now, read from the game's memory. In your other games it's the party in your save. That covers normal games, mixed regions and Pokémon Unbound (whose Pokémon names come from the Unbound game file itself). Under "What friends see", tap a Pokémon to show it to every online friend as a pop-up. They can ask to trade for it.
+- Friends see what you're playing (or that you're on the home screen) and your progress in each Game Boy Advance Pokémon game you have a save for. For FireRed, LeafGreen, Ruby, Sapphire and Emerald that's badges, Pokédex caught, play time, Champion. For Pokémon Unbound it's your name and play time (and your party). Switch it off under Privacy. Offline friends show when they were last seen.
+- Friends see your party in each game, unless you switch that off under Privacy. In the game you're playing it's your party right now, read from the game's memory. In your other games it's the party in your save. That covers normal games and Pokémon Unbound (whose Pokémon names come from the Unbound game file itself). Under "What friends see", tap a Pokémon to show it to every online friend as a pop-up. They can ask to trade for it.
 - **Trade** and **Battle** send an invite. Your phone opens an online link room with your game; when your friend taps YES, they join it automatically as Player 2 with their own save for that region (or a fresh one). Then both of you go to the Cable Club on the 2nd floor of any Pokémon Center. Pokémon only change hands through the game's own trades: nothing is copied into a save.
 - There's no server of our own. While the app is open it listens on a PeerJS id made from your friend code (`friends.js`), and friends talk directly over WebRTC when they can.
 - Direct links often fail on mobile data, and they need both phones open at once. So friend requests, names, status, progress, party, Show and Trade/Battle invites also go through a mailbox on the public relay [ntfy.sh](https://ntfy.sh) (plain HTTPS). Each code has a mailbox and a status board, named by a hash of the code. ntfy.sh keeps messages for 12 hours, so a request waits until your friend opens the app. Anyone who knows your code could read your status board, so it only holds what the Privacy switches allow. Friends, codes and names stay in this browser's storage.
@@ -73,12 +86,12 @@ Add a `.nds` file (or a zip with one) and Pokémon HeartGold/SoulSilver show up 
 - DS games, saves and save states are kept in their own IndexedDB database (`ds-store.js`), as Blobs, because a DS game can be 128–256 MB.
 - The handheld controls add X and Y; you tap the bottom screen directly. Touches are replayed to the core as mouse events, because the core misplaces raw touches on high-density screens.
 - Menu: 4 save-state slots, fast forward, sound, export save. Import a `.sav`/`.dsv` under Save files and pick the DS game.
-- Not on DS: link cable, Mixed regions, screen effects.
+- Not on DS: link cable, screen effects.
 
 ## Pokémon Unbound
 
 The **Play Pokémon Unbound** button on the home screen sets up the fan-made FireRed game. Pocket Link doesn't include it or download it: you pick your own Pokémon FireRed (US, version 1.0; .gba, or a .zip/.7z with it inside, or the one already added) and Unbound's official patch (the .ups, or the .zip it comes in). The phone applies the patch (`patch.js`: UPS, BPS, IPS and xdelta) in a few seconds and keeps the result as "Pokémon Unbound", separate from FireRed. The patch's checksum rejects any FireRed that isn't the exact clean copy it was made for, and the app names the problem (LeafGreen, version 1.1, another region). A game already patched elsewhere can be picked directly.
-- The first time, a warning lists what doesn't work with it: Friends features, the link cable, shiny odds and alerts, the world map and fast travel, and mixed regions.
+- The first time, a warning lists what doesn't work with it: Friends features, the link cable, shiny odds and alerts, and the world map and fast travel.
 - Unbound uses the cartridge clock for day and night and daily events. FireRed carts have none and Unbound keeps FireRed's game code, so while Unbound loads, the app tells mGBA to add a clock (`[override.BPRE] hardware=1` in mGBA's config), and removes that for other games.
 - Saving works like Delta's auto save: Unbound keeps one save state, "Where you left off" (slot 8), saved every 2 minutes, when the app goes to the background and when you close the game; **Save now** in the menu (and a skin's quick save) overwrites it. Opening Unbound asks: where you left off, or your last in-game save. If the in-game save changed since (a trade, a gift, a Delta import, or a save from another device), it starts from that save without asking.
 - To update Unbound, remove "Pokémon Unbound" in Games, saves & settings (the save stays) and build it again with the new patch.
@@ -127,9 +140,6 @@ Unbound has no link cable trading, so Pocket Link moves Pokémon between the two
 - On the other device, type the code, or open the link from "Send the link to my other device". Each save goes to the matching game there by its cartridge ID (or Unbound), whatever the game file is called. Saves already there are backed up first.
 - Games that aren't on the new device yet get their save as soon as you add them. Game files never move.
 - If everything is over 15 MB, save states are left out first, then skins.
-
-## Mixed regions
-On by default (switch under Your games). When FireRed, LeafGreen, Ruby, Sapphire or Emerald starts, the app rewrites the wild encounter tables of an in-memory copy so each Kanto game has both Kanto versions' wild Pokémon and each Hoenn game has all three Hoenn versions'. The game file and saves are never changed. Table data comes from the public pret decompilations (`mix/region-mix.json`, generator logic in `mix.js` comments). A few Emerald-only areas (e.g. Artisan Cave, Desert Underpass) have no Ruby/Sapphire equivalent, so Ditto, Smeargle, Wooper, Quagsire, Remoraid and Octillery still need Emerald or a trade.
 
 ## Full-screen controls
 

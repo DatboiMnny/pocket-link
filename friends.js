@@ -1,4 +1,4 @@
-import { compareTeams, typeName } from "./compare.js?v=2026.12.17-1";
+import { compareTeams, typeName } from "./compare.js?v=2026.12.17-2";
 // Friends: friend codes, who's online, shared teams, and trade/battle invites.
 // There's no server of our own. While the app is open it listens on a PeerJS id made from
 // your friend code, and talks to friends directly over WebRTC data channels.
@@ -595,7 +595,6 @@ export function initFriends(D) {
     if (!g.fan && g.caught != null) bits.push(`${g.caught} caught`);
     bits.push(`${g.hours}h ${String(g.minutes).padStart(2, "0")}m`);
     if (g.champion) bits.push("★ Champion");
-    if (g.mixed) bits.push("Mixed regions");
     box.append(el("small", "", bits.join(" · ")));
     if (g.party?.length) {
       const pt = el("div", "fparty");
