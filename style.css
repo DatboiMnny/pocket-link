@@ -963,3 +963,14 @@ html.playing body{background:var(--felt) 0 0/96px 96px,var(--felt-c)}
 .pcard.cart .pc-lines small{font-size:17px}
 @media (min-width:600px){.pcard.cart{width:144px;height:196px}.pcard.cart .pc-lines{top:auto;height:44px;left:6px;right:6px}.pcard.cart .pc-lines small{font-size:17px}}
 .pcard.cart-gba .pc-shadow{top:40px}
+/* newer Delta skins: each button is its own picture */
+.skinlayer .skinitems{position:absolute;inset:0;z-index:2;pointer-events:none}
+.skinlayer.translucent .skinitems{z-index:5;opacity:.75}
+.skinlayer .skinitem{position:absolute;transition:opacity .06s,transform .06s}
+.skinlayer .skinitem img,.skinlayer .skinitem canvas{display:block;width:100%;height:100%}
+.skinlayer .skinitem.down{opacity:.55;transform:scale(.94)}
+/* in a game the handheld runs to the bottom edge (under the home indicator); its buttons already keep clear of it */
+html.playing #app{padding-top:0;padding-bottom:0}
+html.playing .view.play{height:100dvh;margin:0;padding-top:env(safe-area-inset-top);border-radius:0}
+html.playing .view.play.ds{border-radius:0}
+html.playing .view.split{height:100dvh;padding-top:env(safe-area-inset-top)}

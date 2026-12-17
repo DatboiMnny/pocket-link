@@ -150,6 +150,8 @@ Menu → Controls → **Full screen** puts the game edge to edge with see-throug
 
 Pocket Link can use controller skins made for the Delta emulator (`.deltaskin` files) for Game Boy Advance, Game Boy Color and DS games. Add one from Menu → Controls → **Add a Delta skin**, or from **Controller skins** on the home screen. A skin is remembered for its system, and you can switch back to Classic in the same menu. The skin's art fills the screen and the game sits where the skin puts it. Portrait and landscape layouts, see-through (translucent) skins, D-pads, thumbsticks and extended touch edges all work. The skin's Menu, Fast Forward, Quick Save and Quick Load buttons work too. PNG and PDF artwork both work: PDF art is drawn with pdf.js when the browser can't show it directly.
 
+Skins made for other systems (Delta's NES or SNES skins, for example) work too: their buttons drive the same-named buttons (A, B, L, R, Start, Select, the D-pad; X and Y do nothing on a GBA), and the game screen sits above the controller. Newer skins that draw each button as its own picture are supported, and a pressed button dims.
+
 ## Haptics
 On-screen buttons, the D-pad and skin buttons give a short buzz, with longer ones for a shiny or a friend's invite. Choose On, Strong or Off in the in-game menu. Android uses the vibration motor. iPhone (iOS 18 and later) has no web vibration, so Pocket Link flicks a hidden system switch, which plays the iPhone's own haptic tick (`haptics.js`).
 

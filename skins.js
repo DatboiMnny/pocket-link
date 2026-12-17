@@ -6,12 +6,15 @@
 
 export class SkinError extends Error {}
 
+// Skins made for the systems Pocket Link plays fit those games. A skin for another system (NES, SNES…)
+// works too: its buttons drive the game's buttons with the same names (A, B, L, R, Start, Select, D-pad).
 const SYSTEMS = {
   "com.rileytestut.delta.game.gba": "gba",
   "com.rileytestut.delta.game.gbc": "gbc",
   "com.rileytestut.delta.game.ds": "ds",
 };
-export const SYSTEM_NAMES = { gba: "Game Boy Advance", gbc: "Game Boy Color", ds: "Nintendo DS" };
+export const SYSTEM_NAMES = { gba: "Game Boy Advance", gbc: "Game Boy Color", ds: "Nintendo DS", nes: "NES", snes: "SNES", n64: "Nintendo 64", genesis: "Sega Genesis", gb: "Game Boy" };
+export const OWN_SYSTEMS = new Set(["gba", "gbc", "ds"]);
 
 // every file in a .zip (stored or deflate), by name
 async function unzipAll(bytes) {
@@ -51,8 +54,7 @@ export async function readSkin(bytes) {
   let info;
   try { info = JSON.parse(new TextDecoder().decode(files.get("info.json") || files.get([...files.keys()].find((k) => /^info\.json$/i.test(k))))); }
   catch { throw new SkinError("That skin's info.json is damaged."); }
-  const system = SYSTEMS[info.gameTypeIdentifier];
-  if (!system) throw new SkinError(`That skin is for another system (${String(info.gameTypeIdentifier || "unknown").split(".").pop()}). Pocket Link takes GBA, Game Boy Color and DS skins.`);
+  const system = SYSTEMS[info.gameTypeIdentifier] || String(info.gameTypeIdentifier || "").split(".").pop().toLowerCase().replace(/[^a-z0-9]/g, "") || "other";
   if (!info.representations || typeof info.representations !== "object") throw new SkinError("That skin has no layouts in its info.json.");
   return { name: String(info.name || "Skin"), id: String(info.identifier || info.name || "skin"), system, info, files };
 }
@@ -85,7 +87,9 @@ export class SkinView {
     this.layer.replaceChildren();
     this.art = document.createElement("div"); this.art.className = "skinart";
     this.knobs = document.createElement("div"); this.knobs.className = "skinknobs";
-    this.layer.append(this.art, this.knobs);
+    this.itemArt = document.createElement("div"); this.itemArt.className = "skinitems"; // newer skins draw each button on its own
+    this.layer.append(this.art, this.itemArt, this.knobs);
+    this.itemKey = "";
     this.touches = new Map(); // pointerId -> Set of inputs held by that finger
     this.held = new Map();    // input -> how many fingers hold it
     this.renderKey = "";
@@ -132,8 +136,9 @@ export class SkinView {
       const hit = { x: f.x - asNum(e.left), y: f.y - asNum(e.top), w: f.w + asNum(e.left) + asNum(e.right), h: f.h + asNum(e.top) + asNum(e.bottom) };
       const inputs = it.inputs;
       const dirs = inputs && !Array.isArray(inputs) ? inputs : null; // a D-pad or thumbstick: { up: "up", ... }
-      return { frame: toPx(f), hit: toPx(hit), buttons: Array.isArray(inputs) ? inputs.map(String) : [], dirs, thumb: it.thumbstick || null };
+      return { frame: toPx(f), hit: toPx(hit), buttons: Array.isArray(inputs) ? inputs.map(String) : [], dirs, thumb: it.thumbstick || null, asset: it.asset?.name || null };
     }).filter(Boolean);
+    this.drawItemArt();
     // where the game goes
     let screens = (L.screens || []).map((sc) => toPx(rect(sc.outputFrame))).filter((r) => r && r.w && r.h);
     if (!screens.length && L.gameScreenFrame) screens = [toPx(rect(L.gameScreenFrame))];
@@ -152,7 +157,8 @@ export class SkinView {
   }
   // no screen position in the skin: the space above the controller, or the top of the screen
   defaultScreen(vw, vh, top, L) {
-    const ar = this.skin.system === "ds" ? 256 / 384 : this.skin.system === "gbc" ? 10 / 9 : 3 / 2;
+    const sys = this.system || this.skin.system; // a skin for another console fits the game being played
+    const ar = sys === "ds" ? 256 / 384 : sys === "gbc" ? 10 / 9 : 3 / 2;
     const room = top > 60 && !L.translucent ? { x: 0, y: 0, w: vw, h: top } : { x: 0, y: 0, w: vw, h: L.orientation === "portrait" ? vw / ar : vh };
     const w = Math.min(room.w, room.h * ar), h = w / ar;
     return { x: room.x + (room.w - w) / 2, y: room.y + (room.h - h) / 2, w, h };
@@ -165,33 +171,51 @@ export class SkinView {
     const key = name + "@" + Math.round(w) + "x" + Math.round(h);
     if (key === this.renderKey) return;
     this.renderKey = key;
-    const pdf = /\.pdf$/i.test(name);
+    const el = await this.asset(name, w);
+    if (el && key === this.renderKey) this.art.replaceChildren(el);
+  }
+  // each button's own picture, where the skin puts it (pressed buttons dim, like in Delta)
+  async drawItemArt() {
+    const list = this.items.filter((i) => i.asset);
+    const key = list.map((i) => `${i.asset}@${Math.round(i.frame.x)},${Math.round(i.frame.y)},${Math.round(i.frame.w)}`).join("|");
+    if (key === this.itemKey) { for (const i of list) i.el = this.itemEls?.get(i.asset + "@" + i.frame.x); return; }
+    this.itemKey = key; this.itemEls = new Map();
+    this.itemArt.replaceChildren();
+    for (const it of list) {
+      const box = document.createElement("div"); box.className = "skinitem";
+      box.style.cssText = `left:${it.frame.x}px;top:${it.frame.y}px;width:${it.frame.w}px;height:${it.frame.h}px`;
+      this.itemArt.append(box); it.el = box; this.itemEls.set(it.asset + "@" + it.frame.x, box);
+      this.asset(it.asset, it.frame.w).then((el) => { if (el && this.itemKey === key) box.replaceChildren(el); });
+    }
+  }
+  // an image or PDF from the skin, at `w` CSS pixels wide
+  async asset(name, w) {
+    const pdf = /\.pdf$/i.test(name), dpr = window.devicePixelRatio || 1;
     const u = this.url(name, pdf ? "application/pdf" : /\.jpe?g$/i.test(name) ? "image/jpeg" : "image/png");
-    if (!u) return;
+    if (!u) return null;
     const img = new Image(); img.alt = ""; img.src = u;
     try {
       await img.decode();
       if (!img.naturalWidth) throw new Error("no image");
-      if (key === this.renderKey) this.art.replaceChildren(img);
-      return;
+      return img;
     } catch {
-      if (!pdf) return;
+      if (!pdf) return null;
     }
     // this browser can't show a PDF as an image (iPhones can): draw it with PDF.js
     try {
       const lib = await import("./vendor/pdfjs/pdf.min.mjs");
       lib.GlobalWorkerOptions.workerSrc = new URL("./vendor/pdfjs/pdf.worker.min.mjs", import.meta.url).href;
-      const doc = await lib.getDocument({ data: this.skin.files.get(name).slice() }).promise;
+      const file = this.skin.files.get(name) || this.skin.files.get([...this.skin.files.keys()].find((k) => k.toLowerCase() === String(name).toLowerCase()));
+      const doc = await lib.getDocument({ data: file.slice() }).promise;
       const page = await doc.getPage(1);
       const vp0 = page.getViewport({ scale: 1 });
-      const scale = (w * dpr) / vp0.width;
-      const vp = page.getViewport({ scale });
+      const vp = page.getViewport({ scale: (w * dpr) / vp0.width });
       const c = document.createElement("canvas");
       c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
-      await page.render({ canvasContext: c.getContext("2d"), viewport: vp }).promise;
-      if (key === this.renderKey) this.art.replaceChildren(c);
+      await page.render({ canvasContext: c.getContext("2d"), viewport: vp, background: "rgba(0,0,0,0)" }).promise; // see-through, not white
       doc.destroy();
-    } catch (e) { console.warn("skin pdf", e); }
+      return c;
+    } catch (e) { console.warn("skin pdf", e); return null; }
   }
   moveKnob(it, pt) {
     if (!it.knob) return;
@@ -235,6 +259,8 @@ export class SkinView {
     let pressed = false;
     for (const n of next.set) if (!prev.set.has(n)) { this.hold(n); pressed = true; }
     if (pressed) this.vibrate?.(kind === "move" ? "dir" : "tap");
+    if (prev.item?.el && prev.item !== next.item) prev.item.el.classList.remove("down");
+    if (next.item?.el) next.item.el.classList.toggle("down", next.set.size > 0);
     if (prev.item?.knob && prev.item !== next.item) this.moveKnob(prev.item, null);
     if (next.item?.knob) this.moveKnob(next.item, { x, y });
     if (kind === "up") this.touches.delete(e.pointerId); else this.touches.set(e.pointerId, next);

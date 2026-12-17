@@ -1,21 +1,21 @@
 // Pocket Link: a GBA player with link cable support, built on mGBA's WebAssembly core.
 // Game files are chosen by the user and stay in this browser's storage (IndexedDB). Nothing is uploaded.
 import mGBA from "./vendor/mgba/mgba.wrapper.js";
-import * as DSS from "./ds-store.js?v=2026.12.17-4";
-import * as WORLD from "./world.js?v=2026.12.17-4";
-import { createWorldMap } from "./worldmap.js?v=2026.12.17-4";
-import { SPECIES } from "./species.js?v=2026.12.17-4";
-import { initFriends } from "./friends.js?v=2026.12.17-4";
-import { initProgress } from "./progress.js?v=2026.12.17-4";
-import { quickStart, quickStartGames, cleanName, QuickStartError } from "./quickstart.js?v=2026.12.17-4";
-import { haptic, hapticsSupported, hapticLevel, setHapticLevel } from "./haptics.js?v=2026.12.17-4";
-import { captureWasmMemory, createGbaMemory } from "./gbamem.js?v=2026.12.17-4";
-import { patchShinyOdds, createShinyWatch, SHINY_ODDS } from "./shiny.js?v=2026.12.17-4";
-import { createTogether } from "./together.js?v=2026.12.17-4";
-import { applyPatch, patchKind, PatchError } from "./patch.js?v=2026.12.17-4";
-import { is7z, extract7z, ArchiveError } from "./sevenz.js?v=2026.12.17-4";
-import { readSkin, SkinView, SkinError, SYSTEM_NAMES } from "./skins.js?v=2026.12.17-4";
-import { createCardTable, feltDataURL } from "./cardtable.js?v=2026.12.17-4";
+import * as DSS from "./ds-store.js?v=2026.12.17-5";
+import * as WORLD from "./world.js?v=2026.12.17-5";
+import { createWorldMap } from "./worldmap.js?v=2026.12.17-5";
+import { SPECIES } from "./species.js?v=2026.12.17-5";
+import { initFriends } from "./friends.js?v=2026.12.17-5";
+import { initProgress } from "./progress.js?v=2026.12.17-5";
+import { quickStart, quickStartGames, cleanName, QuickStartError } from "./quickstart.js?v=2026.12.17-5";
+import { haptic, hapticsSupported, hapticLevel, setHapticLevel } from "./haptics.js?v=2026.12.17-5";
+import { captureWasmMemory, createGbaMemory } from "./gbamem.js?v=2026.12.17-5";
+import { patchShinyOdds, createShinyWatch, SHINY_ODDS } from "./shiny.js?v=2026.12.17-5";
+import { createTogether } from "./together.js?v=2026.12.17-5";
+import { applyPatch, patchKind, PatchError } from "./patch.js?v=2026.12.17-5";
+import { is7z, extract7z, ArchiveError } from "./sevenz.js?v=2026.12.17-5";
+import { readSkin, SkinView, SkinError, SYSTEM_NAMES, OWN_SYSTEMS } from "./skins.js?v=2026.12.17-5";
+import { createCardTable, feltDataURL } from "./cardtable.js?v=2026.12.17-5";
 
 captureWasmMemory(); // must run before the emulator starts, so the shiny alert can read the game
 
@@ -23,7 +23,7 @@ const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const BUTTONS = ["a", "b", "select", "start", "right", "left", "up", "down", "r", "l"];
 const GAMES = "/data/games/", SAVES = "/data/saves/", LINKDIR = "/data/link/";
-const VERSION = "2026.12.17-4";
+const VERSION = "2026.12.17-5";
 const PEER_PREFIX = "pocketlink-";
 // Optional self-hosted PeerJS server: ?peerserver=host:port (used for testing). Default is the free PeerJS cloud.
 const PEER_OPTS = (() => {
@@ -1835,7 +1835,7 @@ function removeSkin(file) {
   try { M.FS.unlink(SKINS + file); } catch {}
   const ix = skinIndex(); delete ix[file]; saveSkinIndex(ix);
   skinCache.delete(file);
-  for (const sys of Object.keys(SYSTEM_NAMES)) if (skinPref(sys) === file) setSkinPref(sys, "");
+  for (const sys of OWN_SYSTEMS) if (skinPref(sys) === file) setSkinPref(sys, "");
   sync(true); renderSkins();
 }
 function dropSkin() {
@@ -1857,7 +1857,7 @@ async function applySkin() {
   view.classList.add("skin");
   const layer = view.querySelector(".skinlayer");
   skinView = new SkinView({
-    skin: sk, layer, vibrate, kick: kickAudio,
+    skin: sk, layer, vibrate, kick: kickAudio, system: sys,
     onInput: skinInput,
     onScreen: (rects) => {
       const wrap = view.querySelector(mode === "ds" ? ".dswrap" : ".screenwrap");
@@ -1906,7 +1906,9 @@ function fillCtrlSel() {
   if (sys === "ds") add("classic", "Classic DS");
   else { add("classic", "Classic handheld"); add("full", "Full screen (see-through buttons)"); }
   const ix = skinIndex();
+  // skins for this console, then skins made for other consoles (their buttons drive the same-named buttons here)
   for (const [file, m] of Object.entries(ix)) if (m.system === sys) add("skin:" + file, "Skin: " + m.name);
+  for (const [file, m] of Object.entries(ix)) if (!OWN_SYSTEMS.has(m.system)) add("skin:" + file, `Skin: ${m.name} (${SYSTEM_NAMES[m.system] || m.system} layout)`);
   add("add", "Add a Delta skin (.deltaskin)…");
   const pref = skinPref(sys);
   sel.value = pref && ix[pref] ? "skin:" + pref : sys === "ds" ? "classic" : ctrlStyle;
@@ -1916,10 +1918,15 @@ $("#skinInput").onchange = async (e) => {
   if (!f) return;
   try {
     const { file, sk } = await addSkinFile(f);
-    setSkinPref(sk.system, file);
-    const sys = gameSystem();
-    if (sys === sk.system) { await applySkin(); toast(`Skin “${sk.name}” is on`, 3000); }
-    else toast(`Added “${sk.name}”. It's for ${SYSTEM_NAMES[sk.system]} games, and will be on when you play one.`, 5000);
+    const sys = gameSystem(), own = OWN_SYSTEMS.has(sk.system);
+    // a skin for another console goes on the game you're playing (or GBA games, from the home screen)
+    // (from the home screen it doesn't replace a GBA skin you already picked)
+    const target = own ? sk.system : sys || "gba";
+    const take = own || sys || !skinPref("gba");
+    if (take) setSkinPref(target, file);
+    if (take && sys === target) { await applySkin(); toast(`Skin “${sk.name}” is on`, 3000); }
+    else toast(own ? `Added “${sk.name}”. It's for ${SYSTEM_NAMES[sk.system]} games, and will be on when you play one.`
+      : `Added “${sk.name}”, a ${SYSTEM_NAMES[sk.system] || sk.system} layout that fits any game. ${take ? "It's on for GBA games; " : ""}Pick it in a game's Menu, under Controls.`, 6000);
   } catch (err) {
     if (!(err instanceof SkinError)) console.error(err);
     toast(err instanceof SkinError ? err.message : "Couldn't add that skin: " + (err?.message || err), 6000);
@@ -1938,10 +1945,10 @@ function renderSkins() {
   if (!ix.length) { const li = document.createElement("li"); li.className = "empty"; li.textContent = "No skins yet."; ul.append(li); return; }
   for (const [file, m] of ix) {
     const li = document.createElement("li");
-    const on = skinPref(m.system) === file;
+    const on = [...OWN_SYSTEMS].some((sy) => skinPref(sy) === file);
     li.innerHTML = `<span><b></b><small></small></span>`;
     li.querySelector("b").textContent = m.name;
-    li.querySelector("small").textContent = (SYSTEM_NAMES[m.system] || m.system) + (on ? " · on" : "");
+    li.querySelector("small").textContent = (SYSTEM_NAMES[m.system] || m.system) + (OWN_SYSTEMS.has(m.system) ? "" : " layout, fits any game") + (on ? " · on" : "");
     const btn = document.createElement("button"); btn.className = "btn small"; btn.textContent = "Remove";
     btn.onclick = () => { if (confirm(`Remove the skin “${m.name}”?`)) removeSkin(file); };
     li.append(btn); ul.append(li);
