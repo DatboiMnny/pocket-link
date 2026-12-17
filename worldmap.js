@@ -1,7 +1,7 @@
 // The world map, drawn as GBA-style pixel art: every region is an island on one sea.
 // Terrain is painted pixel by pixel into a small canvas and scaled up with crisp pixels.
 // The camera is a CSS transform, so zooming and panning run smoothly on the GPU.
-import { REGION_MAP } from "./world.js?v=2026.12.17-9";
+import { REGION_MAP } from "./world.js?v=2026.12.17-10";
 
 // art canvas: 1 pixel here = 1 "GBA pixel". World units (world.js) are scaled by A.
 const AW = 400, AH = 520, OX = 40, OY = 44, A = 0.32;

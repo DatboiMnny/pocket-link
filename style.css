@@ -978,3 +978,9 @@ html.playing .view.split{height:100dvh;padding-top:env(safe-area-inset-top)}
 .view.play.skin.pixelskin.active{background:var(--felt) 0 0/96px 96px,var(--felt-c)}
 .view.play.pixelskin .skinlayer .skinitem.down{opacity:1;transform:translateY(2px);filter:brightness(.78)}
 .view.play.pixelskin .skinlayer .skinart img,.view.play.pixelskin .skinlayer .skinitem img{image-rendering:pixelated}
+
+/* skins fill the whole screen (100dvh falls short in iPhone home-screen apps). Pocket Link's own
+   controller stays clear of the notch and home bar: black above the game, gold under the controls. */
+html.playing .view.play.skin.active{top:0;bottom:0;left:0;right:0;height:auto;padding:0}
+.view.play.pixelskin .skinlayer{top:env(safe-area-inset-top);bottom:env(safe-area-inset-bottom);left:env(safe-area-inset-left);right:env(safe-area-inset-right)}
+@media (orientation:portrait){.view.play.skin.pixelskin.active{background:linear-gradient(#000 0 50%,#eebf45 50% 100%)}}

@@ -1,22 +1,22 @@
 // Pocket Link: a GBA player with link cable support, built on mGBA's WebAssembly core.
 // Game files are chosen by the user and stay in this browser's storage (IndexedDB). Nothing is uploaded.
 import mGBA from "./vendor/mgba/mgba.wrapper.js";
-import * as DSS from "./ds-store.js?v=2026.12.17-9";
-import * as WORLD from "./world.js?v=2026.12.17-9";
-import { createWorldMap } from "./worldmap.js?v=2026.12.17-9";
-import { SPECIES } from "./species.js?v=2026.12.17-9";
-import { initFriends } from "./friends.js?v=2026.12.17-9";
-import { initProgress } from "./progress.js?v=2026.12.17-9";
-import { quickStart, quickStartGames, cleanName, QuickStartError } from "./quickstart.js?v=2026.12.17-9";
-import { haptic, hapticsSupported, hapticLevel, setHapticLevel } from "./haptics.js?v=2026.12.17-9";
-import { captureWasmMemory, createGbaMemory } from "./gbamem.js?v=2026.12.17-9";
-import { patchShinyOdds, createShinyWatch, SHINY_ODDS } from "./shiny.js?v=2026.12.17-9";
-import { createTogether } from "./together.js?v=2026.12.17-9";
-import { applyPatch, patchKind, PatchError } from "./patch.js?v=2026.12.17-9";
-import { is7z, extract7z, ArchiveError } from "./sevenz.js?v=2026.12.17-9";
-import { readSkin, SkinView, SkinError, SYSTEM_NAMES, OWN_SYSTEMS } from "./skins.js?v=2026.12.17-9";
-import { createCardTable, feltDataURL } from "./cardtable.js?v=2026.12.17-9";
-import { pixelSkin, pixelKey } from "./pixelskin.js?v=2026.12.17-9";
+import * as DSS from "./ds-store.js?v=2026.12.17-10";
+import * as WORLD from "./world.js?v=2026.12.17-10";
+import { createWorldMap } from "./worldmap.js?v=2026.12.17-10";
+import { SPECIES } from "./species.js?v=2026.12.17-10";
+import { initFriends } from "./friends.js?v=2026.12.17-10";
+import { initProgress } from "./progress.js?v=2026.12.17-10";
+import { quickStart, quickStartGames, cleanName, QuickStartError } from "./quickstart.js?v=2026.12.17-10";
+import { haptic, hapticsSupported, hapticLevel, setHapticLevel } from "./haptics.js?v=2026.12.17-10";
+import { captureWasmMemory, createGbaMemory } from "./gbamem.js?v=2026.12.17-10";
+import { patchShinyOdds, createShinyWatch, SHINY_ODDS } from "./shiny.js?v=2026.12.17-10";
+import { createTogether } from "./together.js?v=2026.12.17-10";
+import { applyPatch, patchKind, PatchError } from "./patch.js?v=2026.12.17-10";
+import { is7z, extract7z, ArchiveError } from "./sevenz.js?v=2026.12.17-10";
+import { readSkin, SkinView, SkinError, SYSTEM_NAMES, OWN_SYSTEMS } from "./skins.js?v=2026.12.17-10";
+import { createCardTable, feltDataURL } from "./cardtable.js?v=2026.12.17-10";
+import { pixelSkin, pixelKey } from "./pixelskin.js?v=2026.12.17-10";
 
 captureWasmMemory(); // must run before the emulator starts, so the shiny alert can read the game
 
@@ -24,7 +24,7 @@ const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const BUTTONS = ["a", "b", "select", "start", "right", "left", "up", "down", "r", "l"];
 const GAMES = "/data/games/", SAVES = "/data/saves/", LINKDIR = "/data/link/";
-const VERSION = "2026.12.17-9";
+const VERSION = "2026.12.17-10";
 const PEER_PREFIX = "pocketlink-";
 // Optional self-hosted PeerJS server: ?peerserver=host:port (used for testing). Default is the free PeerJS cloud.
 const PEER_OPTS = (() => {
@@ -1859,6 +1859,7 @@ async function applySkin() {
   const view = mode === "ds" ? $("#dsplay") : $("#play");
   if (mode !== "ds") { cancelAnimationFrame(bgRaf); bgRaf = 0; view.classList.remove("full", "zoom"); }
   view.classList.add("skin");
+  view.classList.toggle("pixelskin", own); // (sets where the controller goes, so measure after it)
   const layer = view.querySelector(".skinlayer");
   // Pocket Link's own controller is drawn for the play area's exact shape
   try { sk = file ? await loadSkin(file) : await pixelSkin(layer.clientWidth || playArea()[0], layer.clientHeight || playArea()[1]); }
@@ -1883,6 +1884,7 @@ async function applySkin() {
       const wrap = view.querySelector(mode === "ds" ? ".dswrap" : ".screenwrap");
       const x = Math.min(...rects.map((r) => r.x)), y = Math.min(...rects.map((r) => r.y));
       const r = { x, y, w: Math.max(...rects.map((q) => q.x + q.w)) - x, h: Math.max(...rects.map((q) => q.y + q.h)) - y };
+      r.x += layer.offsetLeft; r.y += layer.offsetTop; // (the layer can sit inside the notch and home bar)
       wrap.style.cssText = `left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px`;
       if (mode === "ds") {
         // two screens side by side (landscape skins) or stacked

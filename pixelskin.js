@@ -195,22 +195,22 @@ function portraitLayout(H) {
   const y1 = top + 6;                       // L, Menu, R
   const yb = bottom - 58;                   // Select, Start, fast forward
   const midTop = y1 + 44, midBot = yb - 10, cy = r2((midTop + midBot) / 2);
-  const k = Math.max(0.78, Math.min(1.1, (midBot - midTop) / 210));
-  const D = r2(Math.min(140, 128 * k)), S = r2(Math.min(70, 64 * k));
-  const ax = 330 - S, bx = ax - r2(S * 1.08), ay = cy - r2(S * 0.78), by = ay + r2(S * 0.92);
+  const k = Math.max(0.78, Math.min(1.22, (midBot - midTop) / 210));
+  const D = r2(Math.min(150, 128 * k)), S = r2(Math.min(76, 64 * k));
+  const ax = 336 - S, bx = ax - r2(S * 1.08), ay = cy - r2(S * 0.78), by = ay + r2(S * 0.92);
   return {
     size: [W, H], screen, full, top, cy,
     items: {
       l: [6, y1, 100, 36], r: [W - 106, y1, 100, 36],
       menu: [162, y1, 36, 36],
-      dpad: [r2(96 - D / 2), cy - r2(D / 2), D, D], a: [ax, ay, S, S], b: [bx, by, S, S],
+      dpad: [r2(Math.max(D / 2 + 24, 96) - D / 2), cy - r2(D / 2), D, D], a: [ax, ay, S, S], b: [bx, by, S, S],
       select: [118, yb, 34, 34], start: [208, yb, 34, 34], ff: [W - 62, yb + 6, 48, 24],
     },
   };
 }
 function drawPortrait(P) {
   const [W, H] = P.size, a = new Art(W, H), [sx, sy, sw, sh] = P.screen;
-  a.shape(sdRRect(1, P.full ? -30 : 1, W - 1, H - 1, 22), { ramp: "gold", size: 8, height: 6 });
+  a.shape(sdRRect(1, P.full ? -30 : 1, W - 1, H + 30, 22), { ramp: "gold", size: 8, height: 6 }); // runs on under the home bar
   if (P.full) {
     // the game runs edge to edge; a dark lip under it, then the body
     a.shape(sdRRect(-10, sy + sh - 20, W + 10, sy + sh + 6, 6), { ramp: "bezel", size: 4, height: 4, flat: 0.5, outline: false, bbox: [0, sy + sh - 2, W - 1, sy + sh + 7] });

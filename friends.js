@@ -1,4 +1,4 @@
-import { compareTeams, typeName } from "./compare.js?v=2026.12.17-9";
+import { compareTeams, typeName } from "./compare.js?v=2026.12.17-10";
 // Friends: friend codes, who's online, shared teams, and trade/battle invites.
 // There's no server of our own. While the app is open it listens on a PeerJS id made from
 // your friend code, and talks to friends directly over WebRTC data channels.

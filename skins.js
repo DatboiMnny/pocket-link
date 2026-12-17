@@ -100,6 +100,8 @@ export class SkinView {
     on("pointerup", (e) => this.pointer(e, "up"));
     on("pointercancel", (e) => this.pointer(e, "up"));
     on("contextmenu", (e) => e.preventDefault());
+    // iPhone: keep its own gestures (double-tap zoom, the text loupe, scrolling) from stealing fast taps
+    for (const t of ["touchstart", "touchmove", "touchend"]) on(t, (e) => { if (e.cancelable) e.preventDefault(); });
     // lay out again whenever the play area changes size (rotating, the browser's bars coming and going)
     if (window.ResizeObserver) { this.ro = new ResizeObserver(() => { const k = this.layer.clientWidth + "x" + this.layer.clientHeight; if (k !== this.sizeKey) { try { this.layout(); } catch {} } }); this.ro.observe(this.layer); }
   }
